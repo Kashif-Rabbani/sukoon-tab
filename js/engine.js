@@ -331,6 +331,16 @@ function applyAlpha(rgba, w, h, tint = false) {
 
 /* ---------------- preview ---------------- */
 
+// Same rule as the new tab: the clock's height is a % of the photo's height, and its size
+// follows the photo, so it lands in the same place in the scene on any screen.
+function placeClock() {
+  const v = +$('#clockTop').value, W = stage.clientWidth, H = stage.clientHeight;
+  if (!img || !W || !H) { stage.style.setProperty('--clock-top', v + '%'); return; }
+  const r = cover(img.naturalWidth, img.naturalHeight, W, H);
+  stage.style.setProperty('--clock-top', ((r.y + (v / 100) * r.h) / H * 100) + '%');
+  stage.style.setProperty('--pic-k', r.h / H);
+}
+
 function cover(iw, ih, W, H) {
   const s = Math.max(W / iw, H / ih);
   const dw = iw * s, dh = ih * s;
@@ -358,6 +368,7 @@ function render() {
 }
 function draw() {
   if (!img) return;
+  placeClock();
   const { W, H } = sizeCanvases();
   const r = cover(img.naturalWidth, img.naturalHeight, W, H);
   const bg = bgC.getContext('2d');
@@ -386,7 +397,7 @@ function syncOutputs() {
   $('#softOut').textContent = $('#soft').value;
   $('#brushOut').textContent = $('#brushSize').value + ' px';
   $('#clockTopOut').textContent = $('#clockTop').value + '%';
-  stage.style.setProperty('--clock-top', $('#clockTop').value + '%');
+  placeClock();
   const fade = +$('#clockFade').value;
   $('#clockFadeOut').textContent = fade ? fade + '%' : 'Off';
   stage.style.setProperty('--clock-fade', fade / 100);

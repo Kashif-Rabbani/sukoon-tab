@@ -53,7 +53,7 @@ h1 { margin: 0; font-size: 19px; font-weight: 650; }
 .stage-date { font-size: 2.2cqh; font-weight: 500; color: rgba(255,255,255,.92); text-shadow: 0 1px 10px rgba(0,0,0,.35); }
 .stage-clock {
   font-family: Oswald, sans-serif; font-weight: var(--clock-weight, 400);
-  font-size: calc(37cqh * var(--clock-scale, 1));
+  font-size: calc(37cqh * var(--pic-k, 1) * var(--clock-scale, 1));
   line-height: 1; padding: .1em .06em .3em; margin: -.17em 0 -.3em;
   background: linear-gradient(to bottom, #fff 0%, rgba(236,252,252,.96) 38%, rgba(214,242,243,.92) 75%, rgba(196,234,236,.85) 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;

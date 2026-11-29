@@ -1780,9 +1780,20 @@ function currentClockTop() {
   if (b?.clockTop != null) return b.clockTop;
   return state.settings.builtinClockTop ?? DEFAULT_CLOCK_TOP;
 }
+// The clock's spot is a % of the wallpaper's height, not the window's. The wallpaper fills the
+// window and is cropped to fit, so on a wider or taller screen (a 16:10 laptop vs a 16:9 monitor)
+// the hills land at a different height in the window. Measuring from the picture keeps the clock
+// in the same place in the scene on every screen, and its size follows the picture too.
 function applyClockTop(v = currentClockTop()) {
-  document.documentElement.style.setProperty('--clock-top', v + 'vh');
+  const root = document.documentElement.style;
+  const iw = wallBg.naturalWidth, ih = wallBg.naturalHeight, W = innerWidth, H = innerHeight;
+  if (!iw || !ih) { root.setProperty('--clock-top', v + 'vh'); root.removeProperty('--wall-h'); return; }
+  const dh = ih * Math.max(W / iw, H / ih);   // the picture's height on screen (object-fit: cover)
+  const y = (H - dh) * 0.42;                   // how far it's shifted up (object-position: 50% 42%)
+  root.setProperty('--clock-top', (y + (v / 100) * dh) + 'px');
+  root.setProperty('--wall-h', dh + 'px');
 }
+addEventListener('resize', () => applyClockTop());
 const wallBg = $('#wallBg'), wallFg = $('#wallFg');
 let shownWall = null;
 let wallUrls = [];
