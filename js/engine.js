@@ -406,14 +406,14 @@ function syncOutputs() {
   stage.classList.toggle('clock-tint', !!fill && clockColor !== 'dark');
   stage.classList.toggle('clock-dark', clockColor === 'dark');
   if (fill) stage.style.setProperty('--clock-fill', fill);
-  $('#clockColorOut').textContent = { default: 'Default', dark: 'Dark', custom: 'Your own' }[clockColor] || 'From the photo';
+  $('#clockColorOut').textContent = { default: 'White', white: 'White', dark: 'Dark', custom: 'Your own' }[clockColor] || 'From the photo';
 }
 
 /** Default, Dark, five colours from the photo, and a colour picker as the sixth. */
 function renderColors() {
   const row = $('#ccRow');
   row.replaceChildren();
-  const mark = () => row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === clockColor)));
+  const mark = () => row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === (clockColor === 'default' ? 'white' : clockColor))));
   const pick = (id) => { clockColor = id; mark(); syncOutputs(); };
   const opts = [
     ...BASE_SWATCHES,

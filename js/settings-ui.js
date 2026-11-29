@@ -194,6 +194,8 @@ export function buildSettings(container, sections, ctx) {
   function renderItem(it) {
     const el = renderers[it.type](it);
     if (it.when) refreshers.push(() => { el.hidden = !it.when(); });
+    // off: shown but faded and out of reach (e.g. clock settings while the clock is small)
+    if (it.off) refreshers.push(() => { const off = !!it.off(); el.classList.toggle('s-off', off); el.inert = off; });
     return el;
   }
 

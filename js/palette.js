@@ -31,7 +31,7 @@ export function pictureColors(img) {
   return out.map(([r, g, b]) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''));
 }
 
-/** The clock's fill for a choice: 'default' (null = the usual soft white), 'dark', 'w0'–'w4', 'custom'. */
+/** The clock's fill for a choice: 'default' / 'white' (null = the usual soft white), 'dark', 'w0'–'w4', 'custom'. */
 export function clockFillFor(choice, palette, custom) {
   if (choice === 'dark') return '#1a1e21'; // the soft charcoal used for dark text on light wallpapers
   if (choice === 'custom') return custom || '#ffffff';
@@ -58,6 +58,6 @@ export function hslToRgb(h, sat, l) {
 export const swatchBg = (c) => `linear-gradient(to bottom, color-mix(in srgb, ${c} 55%, #fff), ${c} 60%, color-mix(in srgb, ${c} 78%, #000))`;
 /** Default and Dark, the two choices before the wallpaper's five. */
 export const BASE_SWATCHES = [
-  { id: 'default', label: 'Default', bg: 'linear-gradient(to bottom, #fff, #c4eaec)' },
+  { id: 'white', label: 'White', bg: 'linear-gradient(to bottom, #fff, #c4eaec)' },
   { id: 'dark', label: 'Dark', bg: 'linear-gradient(to bottom, #2a3034, #16191c)' },
 ];

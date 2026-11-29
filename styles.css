@@ -2531,12 +2531,7 @@ body.no-date .wx-sep { display: none; }
 .widget.type-forecast.size-4x2 .wx2-hours { padding-top: calc(var(--u) * 2.2); }
 
 /* ---------- light wallpapers: dark text where the picture is pale ---------- */
-body.wall-light-top .date { color: rgba(17, 20, 22, .86); text-shadow: 0 1px 10px rgba(255,255,255,.35); }
-body.wall-light-top .clock {
-  background: linear-gradient(to bottom, rgba(22, 26, 28, .9) 0%, rgba(30, 36, 40, .82) 60%, rgba(40, 46, 50, .74) 100%);
-  -webkit-background-clip: text; background-clip: text;
-  filter: drop-shadow(0 6px 30px rgba(255, 255, 255, .25));
-}
+/* (the clock and date turn dark through body.clock-dark: see applyClockColor in app.js) */
 body.wall-light-bottom .continue-label { color: rgba(17, 20, 22, .88); text-shadow: 0 1px 8px rgba(255,255,255,.4); }
 body.wall-light-bottom .continue-label { transition: color .5s ease, opacity .3s var(--ease); }
 
@@ -2666,7 +2661,14 @@ body.clock-dark:not(.clock-mini) .clock {
   filter: drop-shadow(0 6px 30px rgba(255, 255, 255, .25));
 }
 body.clock-dark:not(.clock-mini) .date { color: rgba(17, 20, 22, .86); text-shadow: 0 1px 10px rgba(255,255,255,.35); }
-body.clock-tint.clock-mini .clock { color: var(--clock-fill); }
+/* Small clock: white or dark only, for the time, the date and the weather beside it */
+body.clock-mini.clock-dark .clock, body.clock-mini.clock-dark .date { color: rgba(17, 20, 22, .86); text-shadow: 0 1px 10px rgba(255,255,255,.35); }
+body.clock-mini.clock-dark .wx-icon svg { filter: drop-shadow(0 1px 6px rgba(255,255,255,.35)); }
+body.clock-dark:not(.clock-mini) .wx-icon svg { filter: drop-shadow(0 1px 6px rgba(255,255,255,.35)); }
+/* Settings that don't apply right now (e.g. Size while the clock is small): faded, not hidden */
+dialog.settings .s-row { transition: opacity .25s ease, filter .25s ease; }
+dialog.settings .s-off { opacity: .35; filter: saturate(.4); }
+.cc-swatch.off { opacity: .3; cursor: default; pointer-events: none; transform: none; }
 .cc-row { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 10px; }
 .cc-swatch {
   position: relative; box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;

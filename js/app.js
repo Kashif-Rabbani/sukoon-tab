@@ -48,7 +48,7 @@ const DEFAULT_SETTINGS = {
   weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
-  clockColor: 'default', // 'default' | 'dark' | 'w0'–'w4' (from the wallpaper) | 'custom'
+  clockColor: 'default', // 'default' (white, or dark on a light wallpaper) | 'white' | 'dark' | 'w0'–'w4' | 'custom'
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
@@ -1416,16 +1416,16 @@ const SETTINGS = [
       // Everyday: Position, Size, 24-hour time. Advanced adds Weight, Fade, Colour and the rest.
       {
         type: 'slider', label: 'Position', hint: 'Each wallpaper remembers its own', min: 2, max: 40, step: 0.5, format: pct,
-        get: currentClockTop, set: setClockTop, when: () => !state.settings.clockMini,
+        get: currentClockTop, set: setClockTop, off: () => !!state.settings.clockMini,
       },
-      { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), when: () => !state.settings.clockMini },
-      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), advanced: true },
+      { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), off: () => !!state.settings.clockMini },
+      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), advanced: true, off: () => !!state.settings.clockMini },
       {
         type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
         get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
-        when: () => !state.settings.clockMini,
+        off: () => !!state.settings.clockMini,
       },
-      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); }, when: () => !state.settings.clockMini },
+      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
       {
         type: 'toggle', key: 'clock24', label: '24-hour time',
         hint: () => (state.settings.clock24 ? 'Like 15:45, here and in widgets and weather' : 'Off: 12-hour, like 3:45 pm, everywhere'),
@@ -1438,7 +1438,7 @@ const SETTINGS = [
       {
         type: 'toggle', key: 'clockMini', label: 'Small, in the top bar', advanced: true,
         hint: 'In line with the mode switch',
-        onChange: () => applyTypeStyle(),
+        onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
       { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
     ],
@@ -1836,6 +1836,7 @@ function readWallBrightness() {
     };
     document.body.classList.toggle('wall-light-top', band(0.05, 0.55) > 0.68);   // date and clock
     document.body.classList.toggle('wall-light-bottom', band(0.62, 0.86) > 0.68); // Keep watching label
+    applyClockColor();
   } catch { /* a picture we can't read: keep the usual white text */ }
 }
 // Five colours taken from the wallpaper, for the clock's colour choices.
@@ -1852,10 +1853,20 @@ function readWallPalette() {
 function clockFill() {
   return clockFillFor(state.settings.clockColor || 'default', wallPalette, state.settings.clockCustom);
 }
+/** The colour actually showing: 'white', 'dark', or a colour choice ('w0'–'w4', 'custom').
+    Default follows the wallpaper (dark on a light one). The small clock is only ever white or dark. */
+function clockTone() {
+  const c = state.settings.clockColor || 'default';
+  const lightWall = document.body.classList.contains('wall-light-top');
+  if (c === 'white' || c === 'dark') return c;
+  if (c === 'default' || state.settings.clockMini) return lightWall ? 'dark' : 'white';
+  return c;
+}
 function applyClockColor() {
-  const fill = clockFill();
-  document.body.classList.toggle('clock-tint', !!fill && state.settings.clockColor !== 'dark');
-  document.body.classList.toggle('clock-dark', state.settings.clockColor === 'dark');
+  const tone = clockTone();
+  const fill = tone === 'white' || tone === 'dark' ? null : clockFill();
+  document.body.classList.toggle('clock-tint', !!fill);
+  document.body.classList.toggle('clock-dark', tone === 'dark'); // clock, date and weather
   if (fill) document.documentElement.style.setProperty('--clock-fill', fill);
   const fade = (state.settings.clockFade ?? 0) / 100;
   document.body.classList.toggle('clock-fade-off', !fade);
@@ -1868,29 +1879,40 @@ function renderClockColors(el) {
     ...BASE_SWATCHES,
     ...wallPalette.map((c, i) => ({ id: 'w' + i, label: `From the wallpaper (${c})`, bg: swatchBg(c) })),
   ];
-  el.innerHTML = '<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">Five picked from your wallpaper, or choose your own</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>';
+  const mini = !!st.clockMini;
+  el.innerHTML = `<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">${mini ? 'White or dark in the top bar' : 'Five picked from your wallpaper, or choose your own'}</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>`;
   const row = el.querySelector('.cc-row');
-  const pick = (id) => { st.clockColor = id; applyClockColor(); save(); row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === id))); };
+  // The swatch that's showing is the one ticked, so a clock that turned dark on a light wallpaper shows Dark.
+  const mark = () => { const t = clockTone(); row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === t))); };
+  const pick = (id) => {
+    // White or Dark matching what the wallpaper picks anyway stays automatic, so it keeps following the wallpaper.
+    const auto = document.body.classList.contains('wall-light-top') ? 'dark' : 'white';
+    st.clockColor = (id === 'white' || id === 'dark') && id === auto ? 'default' : id;
+    applyClockColor(); save(); mark();
+  };
   for (const o of opts) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'cc-swatch'; b.dataset.id = o.id; b.title = o.label;
     b.setAttribute('role', 'radio'); b.setAttribute('aria-label', o.label);
-    b.setAttribute('aria-checked', String((st.clockColor || 'default') === o.id));
     b.style.background = o.bg;
     b.addEventListener('click', () => pick(o.id));
+    // the small clock in the top bar is only white or dark
+    if (mini && o.id !== 'white' && o.id !== 'dark') { b.disabled = true; b.classList.add('off'); }
     row.append(b);
   }
   // 6th: your own colour
   const lab = document.createElement('label');
   lab.className = 'cc-swatch cc-custom'; lab.dataset.id = 'custom'; lab.title = 'Pick your own colour';
-  lab.setAttribute('role', 'radio'); lab.setAttribute('aria-checked', String(st.clockColor === 'custom'));
+  lab.setAttribute('role', 'radio');
   lab.style.setProperty('--cc', st.clockCustom || '#ffb36b');
   const inp = Object.assign(document.createElement('input'), { type: 'color', value: st.clockCustom || '#ffb36b' });
   inp.setAttribute('aria-label', 'Pick your own colour');
   inp.addEventListener('input', () => { st.clockCustom = inp.value; lab.style.setProperty('--cc', inp.value); pick('custom'); });
   inp.addEventListener('click', () => { if (st.clockColor !== 'custom') pick('custom'); });
   lab.append(inp);
+  if (mini) { inp.disabled = true; lab.classList.add('off'); }
   row.append(lab);
+  mark();
 }
 
 addEventListener('resize', () => { clearTimeout(readWallBrightness.t); readWallBrightness.t = setTimeout(readWallBrightness, 300); });
