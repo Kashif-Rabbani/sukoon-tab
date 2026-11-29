@@ -36,7 +36,10 @@ button { font: inherit; color: inherit; }
   object-fit: cover; object-position: 50% 42%;
   pointer-events: none;
 }
-.wall { opacity: 0; transition: opacity .9s ease; }
+.wall { opacity: 0; transition: opacity .9s ease, filter .3s ease, transform .3s ease; }
+/* Wallpaper blur (Settings → Wallpaper & clock). The picture and its cut-out blur together, and
+   grow a little so the soft edges a blur leaves stay off screen. */
+.wall { filter: blur(calc(var(--wall-blur, 0) * 1px)); transform: scale(calc(1 + var(--wall-blur, 0) * .006)); }
 .wall.ready { opacity: 1; }
 .wall-fg { z-index: 2; }
 .wall-fg.none { display: none; }
@@ -85,7 +88,11 @@ body.night .night-shade { opacity: 1; }
 }
 body.night .time { opacity: .55; transition: opacity .8s; }
 /* while switching modes the clock steps aside, then returns after the wallpaper */
-.time > * { transition: opacity .55s var(--ease), translate .55s var(--ease); }
+.time > * { transition: opacity .55s var(--ease), translate .55s var(--ease), color .5s ease, filter .5s ease, text-shadow .5s ease; }
+/* The clock colour and fade glide to a new choice instead of jumping (set on :root by applyClockColor). */
+@property --clock-fill { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --clock-fade { syntax: '<number>'; inherits: true; initial-value: 0; }
+:root { transition: --clock-fill .5s ease, --clock-fade .35s ease; }
 body.clock-out .time > * { opacity: 0; translate: 0 12px; transition-duration: .22s; }
 
 /* small clock: in the top bar's row, centred on the mode switch */
@@ -421,8 +428,11 @@ label.btn.file-btn { margin: 0; color: #fff; font-size: 14px; }
 }
 .dock-wrap:has(.dock.open)::before { opacity: 1; }
 .dock.open { z-index: 4; }
-.dock-stack .search { transition: opacity .3s var(--ease); }
-.dock-stack:has(.dock.open) .search { opacity: 0; pointer-events: none; }
+/* Fading out for the drawer: the glass pieces fade themselves, never their parent. A parent at
+   less than full opacity (or with a filter) switches off its children's background blur, so the
+   bar and the cards would flash flat and see-through while fading. */
+.dock-stack:has(.dock.open) .search { pointer-events: none; }
+.dock-stack:has(.dock.open) .search > * { opacity: 0 !important; }
 .drawer-inner {
   min-height: 0; overflow: hidden;
   width: 0; min-width: 100%;   /* don't let the grid widen the dock */
@@ -560,7 +570,10 @@ dialog label.adv-mini {
   margin: 0 0 14px;
   transition: opacity .3s var(--ease), transform .3s var(--ease);
 }
-.dock-stack:has(.dock.open) .continue { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.dock-stack:has(.dock.open) .continue { transform: translateY(8px); pointer-events: none; }
+.continue-label { transition: opacity .3s var(--ease), color .5s ease; }
+.dock-stack:has(.dock.open) .continue :is(.continue-label, .watch-card, .cw-arrow),
+.dock-stack.mode-out .continue :is(.continue-label, .watch-card, .cw-arrow) { opacity: 0 !important; }
 .continue-label {
   font-size: 13.5px; font-weight: 600; color: rgba(255,255,255,.92);
   text-shadow: 0 1px 8px rgba(0,0,0,.4);
@@ -574,10 +587,13 @@ dialog label.adv-mini {
 }
 .continue-row::-webkit-scrollbar { display: none; }
 .continue-row > .watch-card { flex: none; scroll-snap-align: start; }
-/* more cards hidden on a side: that edge fades out and gets an arrow */
-.continue.overflow-l .continue-row { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 64px); mask-image: linear-gradient(to right, transparent 0, #000 64px); }
-.continue.overflow-r .continue-row { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 64px); mask-image: linear-gradient(to left, transparent 0, #000 64px); }
-.continue.overflow-l.overflow-r .continue-row { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 64px, #000 calc(100% - 64px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 64px, #000 calc(100% - 64px), transparent 100%); }
+/* more cards hidden on a side: cards fade out toward that edge, and it gets an arrow.
+   The fade is a mask on each card at the edge (set from app.js), not on the row:
+   a mask on the row would switch off the cards' background blur. */
+.continue-row > .watch-card.at-edge {
+  -webkit-mask-image: linear-gradient(to right, transparent var(--fa), #000 calc(var(--fa) + 72px), #000 calc(var(--fb) - 72px), transparent var(--fb));
+  mask-image: linear-gradient(to right, transparent var(--fa), #000 calc(var(--fa) + 72px), #000 calc(var(--fb) - 72px), transparent var(--fb));
+}
 .cw-arrow {
   position: absolute; top: 50%; z-index: 2; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%;
   border: 1px solid var(--stroke); background: var(--glass-strong); color: #fff; cursor: pointer;
@@ -594,11 +610,11 @@ dialog label.adv-mini {
   width: 330px; padding: 12px 14px 12px 12px;
   border-radius: 18px;
   color: #fff; text-decoration: none;
-  background: rgba(14, 26, 30, .45);
+  background: rgba(14, 26, 30, .32);
   border: 1px solid var(--stroke);
-  backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(28px) saturate(160%); -webkit-backdrop-filter: blur(28px) saturate(160%);
   box-shadow: 0 10px 30px rgba(0,0,0,.28);
-  transition: transform .25s var(--ease), background .2s;
+  transition: transform .25s var(--ease), background .2s, opacity .3s var(--ease);
   animation: pop .35s var(--ease);
 }
 .watch-card:hover, .watch-card:focus-visible { transform: translateY(-3px); background: rgba(24, 38, 42, .6); outline: none; }
@@ -634,16 +650,16 @@ dialog label.adv-mini {
 }
 .watch-card:hover .wc-x, .watch-card:focus-within .wc-x { opacity: 1; transform: none; }
 .wc-x:hover { color: #fff; }
-body.night .continue { opacity: .4; }
-body.night .continue:hover { opacity: 1; }
+body.night .continue :is(.continue-label, .watch-card) { opacity: .4; }
+body.night .continue:hover :is(.continue-label, .watch-card) { opacity: 1; }
 
 /* utility glyphs (settings, +, drawer arrow) scale with the bar */
 .tile.util svg { width: 48%; height: 48%; }
 
 /* ---------- mode switch animation ---------- */
-.track, .continue { transition: opacity .22s var(--ease), transform .3s var(--ease), filter .22s var(--ease); }
-.dock-stack.mode-out .track,
-.dock-stack.mode-out .continue { opacity: 0; transform: translateY(8px); filter: blur(4px); }
+.track { transition: opacity .22s var(--ease), transform .3s var(--ease), filter .22s var(--ease); }
+.continue { transition: transform .3s var(--ease); }
+.dock-stack.mode-out .track { opacity: 0; transform: translateY(8px); filter: blur(4px); }
 .dock-stack.mode-out .continue { transform: translateY(6px); }
 
 /* ---------- weather next to the date ---------- */
@@ -878,8 +894,35 @@ dialog.settings input[type=range]:focus-visible::-webkit-slider-thumb { box-shad
 
 /* pieces rendered inside custom rows */
 dialog.settings .wall-grid { margin: 2px 0 0; }
-dialog.settings .engine-row { display: flex; align-items: flex-start; gap: 12px; }
-dialog.settings .engine-row .s-label { flex: 1; }
+/* <details> drop-downs (3D Wallpaper Engine, the icon options, Calendar's "Using Outlook…")
+   slide open and shut like the settings sections do. */
+.engine-dd, .icon-opts, .cal-other { interpolate-size: allow-keywords; }
+.engine-dd::details-content, .icon-opts::details-content, .cal-other::details-content {
+  height: 0; overflow: clip; opacity: 0;
+  transition: height .3s var(--ease), opacity .25s ease, content-visibility .3s allow-discrete;
+}
+.engine-dd[open]::details-content, .icon-opts[open]::details-content, .cal-other[open]::details-content { height: auto; opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  :root, .engine-dd::details-content, .icon-opts::details-content, .cal-other::details-content { transition-duration: .01s; }
+}
+/* 3D Wallpaper Engine: a drop-down row; description and buttons sit below the name */
+.engine-dd > summary {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none;
+  padding: 2px 0; user-select: none;
+}
+.engine-dd > summary::-webkit-details-marker { display: none; }
+.engine-dd > summary .s-title { flex: 1; }
+.engine-state { font-size: 12px; color: rgba(255,255,255,.5); }
+.engine-dd > summary .chev { color: rgba(255,255,255,.5); transition: transform .25s var(--ease); }
+.engine-dd[open] > summary .chev { transform: rotate(90deg); }
+.engine-dd > summary:hover .chev, .engine-dd > summary:hover .engine-state { color: rgba(255,255,255,.8); }
+.engine-body { padding: 8px 0 2px; }
+.engine-desc { margin: 0 0 10px; font-size: 12px; line-height: 1.4; color: rgba(255,255,255,.55); }
+.engine-btns { display: flex; gap: 8px; }
+.engine-body .engine-progress { margin: -2px 0 10px; }
+/* Remove: quiet, not alarming; it only frees space and can be downloaded again */
+.btn.engine-remove { background: transparent; border: 1px solid rgba(255,255,255,.16); color: rgba(255,255,255,.7); }
+.btn.engine-remove:hover { background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.28); }
 dialog.settings .city-search { display: flex; gap: 6px; margin-top: 8px; }
 dialog.settings .loc-line { display: flex; align-items: center; gap: 12px; }
 
@@ -1080,7 +1123,8 @@ dialog.add-sheet::backdrop { background: rgba(0, 6, 8, .25); backdrop-filter: bl
 }
 .pop-item.added .pop-tick { opacity: 1; transform: none; }
 .pop-item.added .pop-icon { opacity: .55; }
-.pop-item.added { cursor: default; }
+.pop-item.added { cursor: pointer; }
+.pop-item.added:hover .pop-icon { opacity: .8; }
 
 .as-own { margin-top: 16px; padding: 16px 0 10px; border-top: 1px solid rgba(255,255,255,.07); }
 .as-own-head { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.6); }
@@ -1168,9 +1212,10 @@ body.dragging-widget { user-select: none; cursor: grabbing; }
   backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%);
   box-shadow: 0 14px 40px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.08);
   transition: width .75s var(--spring), height .55s var(--spring), padding .5s var(--spring),
-              box-shadow .4s ease, border-color .25s ease, background .25s ease;
+              box-shadow .4s ease, border-color .25s ease, background .25s ease, opacity .3s var(--ease);
 }
-.search:not(.open) .sr-bar:hover { border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.1); }
+/* hover darkens the bar (never lightens it, even on a light wallpaper) */
+.search:not(.open) .sr-bar:hover { border-color: rgba(255,255,255,.2); background: rgba(6, 10, 12, .62); }
 .search.open .sr-bar {
   width: min(600px, 90vw); height: 52px; padding: 0 12px 0 10px; cursor: auto;
   box-shadow: 0 22px 60px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.08);
@@ -2370,3 +2415,298 @@ dialog.w-connect::backdrop { background: rgba(0, 8, 10, .3); }
 .widget.type-forecast.size-2x4 .wx2-tile small { white-space: normal; overflow: visible; }
 .widget.type-forecast.size-2x4 .wx2-bar { display: none; }
 .widget.type-forecast.size-2x4 .wx2-day { grid-template-columns: 3em 1.5em 1fr 2em; }
+
+/* ---------- Notes: stars and motion ---------- */
+.nt-item { padding-right: 60px; }
+.nt-star {
+  position: absolute; right: 32px; top: 50%; translate: 0 -50%; width: 22px; height: 22px; padding: 0; border: 0; background: none;
+  display: grid; place-items: center; color: rgba(255,255,255,.45); cursor: pointer; opacity: 0; transition: opacity .15s, color .15s;
+}
+.nt-star svg, .nt-star-main svg { fill: none; }
+.nt-item:hover .nt-star, .nt-star:focus-visible, .nt-star[aria-pressed="true"] { opacity: 1; }
+.nt-star:hover { color: #fff; }
+.nt-star[aria-pressed="true"], .nt-star-main[aria-pressed="true"] { color: #ffc531; }
+.nt-star[aria-pressed="true"] svg, .nt-star-main[aria-pressed="true"] svg { fill: currentColor; }
+.nt-item.starred:not(:hover) .nt-star { right: 8px; } /* alone at the edge until hover brings the ✕ */
+.nt-star { transition: opacity .15s, color .15s, right .2s cubic-bezier(.2,.8,.2,1); }
+.nt-group { list-style: none; padding: 12px 12px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: rgba(255,255,255,.45); }
+.nt-group:first-child { padding-top: 2px; }
+.nt-star-main {
+  position: absolute; top: 16px; right: 54px; z-index: 1; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); cursor: pointer; transition: background .15s, color .15s;
+}
+.nt-star-main svg { width: 16px; height: 16px; }
+.nt-star-main:hover { background: rgba(255,255,255,.16); color: #fff; }
+.nt-star-main[hidden] { display: none; }
+.nt-item { transition: background .2s ease, transform .2s ease; }
+.nt-item:active { transform: scale(.985); }
+.nt-new { transition: background .2s, transform .45s cubic-bezier(.3,1.4,.5,1); }
+.nt-panel { transition: opacity .3s ease, transform .6s cubic-bezier(.3, 1.3, .45, 1), filter .4s ease; filter: blur(6px); }
+.notes-overlay.in .nt-panel { filter: none; }
+@media (prefers-reduced-motion: reduce) { .nt-panel { filter: none; } }
+
+/* ---------- Notes widget ---------- */
+.w-icon img, .w-menu-icon img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.nw { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.nw-head { display: flex; align-items: center; gap: 8px; padding: 2px 36px 8px 0; }
+.nw-logo { width: 26px; height: 26px; object-fit: contain; flex: none; filter: drop-shadow(0 2px 4px rgba(180,130,0,.25)); transition: transform .4s cubic-bezier(.3,1.4,.5,1); }
+.widget:hover .nw-logo { transform: rotate(-8deg) scale(1.08); }
+.nw-title { border: 0; padding: 0; background: none; color: inherit; cursor: pointer; font: 700 16px Inter, system-ui, sans-serif; letter-spacing: -.01em; }
+.nw-count { flex: 1; font-size: 12px; color: var(--nw-muted, rgba(255,255,255,.5)); }
+.nw-new {
+  /* the sticky-note yellow, pinned to the widget's top-right corner */
+  position: absolute; top: 12px; right: 12px; z-index: 2;
+  width: 30px; height: 30px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  background: linear-gradient(160deg, #ffe066 0%, #f7c83a 100%); color: #6b4a00;
+  box-shadow: 0 4px 12px rgba(214,160,0,.35), inset 0 1px 0 rgba(255,255,255,.5);
+  transition: transform .35s cubic-bezier(.3,1.4,.5,1), filter .15s;
+}
+.nw-new:hover { transform: rotate(90deg) scale(1.08); filter: brightness(1.08); }
+.nw-list { list-style: none; margin: 0 -6px; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
+.nw-note {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 8px; border: 0; border-radius: 11px; background: none; color: inherit;
+  text-align: left; cursor: pointer; font: inherit; transition: background .15s, transform .15s;
+}
+.nw-note:hover, .nw-note:focus-visible { background: var(--nw-soft, rgba(255,255,255,.07)); outline: none; }
+.nw-note:active { transform: scale(.98); }
+.nw-list.fan .nw-note { animation: nw-in .42s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes nw-in { from { opacity: 0; transform: translateY(8px); } }
+.nw-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nw-row b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nw-star { display: grid; color: #f5b10a; flex: none; }
+.nw-row time { flex: none; font-size: 11.5px; color: var(--nw-muted, rgba(255,255,255,.5)); }
+.nw-snip { font-size: 12.5px; color: var(--nw-muted, rgba(255,255,255,.55)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nw-snip:empty { display: none; }
+.nw.no-snip .nw-snip, .nw.no-time time { display: none; }
+.nw-empty { margin: auto 0; padding: 8px 2px; font-size: 13px; color: var(--nw-muted, rgba(255,255,255,.55)); }
+.widget.size-2x2 .nw-snip, .widget.size-2x2 .nw-row time, .widget.size-2x2 .nw-count { display: none; }
+.widget.size-2x2 .nw-note { padding: 6px 8px; }
+/* Notes widget's own look ("Default"): warm paper, like the note in its logo */
+.widget.type-notes.theme-own {
+  background: linear-gradient(165deg, #fffdf8 0%, #f7f2e8 60%, #efe8da 100%); color: #1d1d1f;
+  border-color: rgba(0,0,0,.06); box-shadow: 0 16px 40px rgba(0,0,0,.22);
+  --nw-muted: rgba(0,0,0,.45); --nw-soft: rgba(0,0,0,.05);
+}
+/* wide sizes: notes in two columns */
+.widget.size-4x2 .nw-list, .widget.size-4x4 .nw-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6px; align-content: start; }
+.nw-list > li[hidden] { display: none; }
+.nw-list { position: relative; }
+/* a thin line between notes */
+.nw-list > li { border-top: 1px solid var(--nw-line, rgba(255,255,255,.08)); }
+.nw-list > li:first-child { border-top: 0; }
+.widget.size-4x2 .nw-list > li:nth-child(2), .widget.size-4x4 .nw-list > li:nth-child(2) { border-top: 0; }
+.widget.type-notes.theme-own { --nw-line: rgba(0,0,0,.07); }
+.nw-list .nw-note { border-radius: 9px; margin: 2px 0; }
+/* narrow sizes: the heading gives way to the + button */
+.nw-head { min-width: 0; }
+.nw-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget.size-2x4 .nw-count, .widget.size-2x2 .nw-count { display: none; }
+
+/* Settings → Show date off */
+body.no-date #dateText { display: none; }
+body.no-date .wx-sep { display: none; }
+
+/* ---------- springier switches everywhere ---------- */
+.toggle { transition: background .25s ease, box-shadow .25s ease; }
+.toggle::after { transition: transform .38s cubic-bezier(.3, 1.45, .45, 1), width .2s ease, background .25s ease; }
+.toggle:active::after { width: 25px; }                       /* the knob stretches while pressed */
+.toggle:checked:active::after { transform: translateX(13px); }
+.s-seg button, .seg button { transition: background .25s ease, color .25s ease, transform .15s ease; }
+.s-seg button:active, .seg button:active { transform: scale(.94); }
+.pop-item:active .pop-icon { transform: scale(.92); }
+.widget-card { transition: background .2s, transform .25s cubic-bezier(.3,1.4,.5,1); }
+.widget-card:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) { .toggle::after { transition-duration: .01s; } }
+
+/* Weather 4×2: the same room on every side, a little less packed */
+.widget.type-forecast.size-4x2 .wx2 { --u: min(.92cqw, 1.6cqh); padding: calc(var(--u) * 5.4); gap: calc(var(--u) * 2.2); }
+.widget.type-forecast.size-4x2 .wx2-hours { padding-top: calc(var(--u) * 2.2); }
+
+/* ---------- light wallpapers: dark text where the picture is pale ---------- */
+body.wall-light-top .date { color: rgba(17, 20, 22, .86); text-shadow: 0 1px 10px rgba(255,255,255,.35); }
+body.wall-light-top .clock {
+  background: linear-gradient(to bottom, rgba(22, 26, 28, .9) 0%, rgba(30, 36, 40, .82) 60%, rgba(40, 46, 50, .74) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 6px 30px rgba(255, 255, 255, .25));
+}
+body.wall-light-bottom .continue-label { color: rgba(17, 20, 22, .88); text-shadow: 0 1px 8px rgba(255,255,255,.4); }
+body.wall-light-bottom .continue-label { transition: color .5s ease, opacity .3s var(--ease); }
+
+/* ---------- GitLab & Jira widgets ---------- */
+.tw { flex: 1; min-height: 0; display: flex; flex-direction: column; --tw-muted: rgba(255,255,255,.55); --tw-soft: rgba(255,255,255,.07); --tw-line: rgba(255,255,255,.08); --tw-accent: #fff; }
+.tw-head { display: flex; align-items: center; gap: 8px; padding: 0 0 8px; min-width: 0; }
+.tw-icon { width: 18px; height: 18px; display: grid; color: var(--tw-accent); flex: none; }
+.tw-icon svg { width: 100%; height: 100%; }
+.tw-title { font-size: 15px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw-count { flex: 1; font-size: 12px; color: var(--tw-muted); }
+.tw-btn { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; cursor: pointer; background: var(--tw-soft); color: inherit; transition: background .15s, transform .3s cubic-bezier(.3,1.4,.5,1); }
+.tw-btn svg { width: 14px; height: 14px; }
+.tw-btn:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.tw-new:hover { transform: rotate(90deg); }
+.tw-refresh.spin svg { animation: tw-spin .8s linear infinite; }
+@keyframes tw-spin { to { transform: rotate(360deg); } }
+.tw-list { list-style: none; margin: 0 -6px; padding: 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(127,127,127,.3) transparent; }
+.tw-list > li + li { border-top: 1px solid var(--tw-line); }
+.tw-group { padding: 8px 8px 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tw-muted); border-top: 0 !important; }
+.tw-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 9px; color: inherit; text-decoration: none; transition: background .15s; }
+.tw-row:hover, .tw-row:focus-visible { background: var(--tw-soft); outline: none; }
+.tw-row.fan { animation: tw-in .38s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes tw-in { from { opacity: 0; transform: translateY(6px); } }
+.tw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tw-top b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw-sub { font-size: 11.5px; color: var(--tw-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw-sub:empty { display: none; }
+.tw-side { display: flex; align-items: center; gap: 5px; flex: none; max-width: 48%; overflow: hidden; }
+.tw-side time { font-size: 11px; color: var(--tw-muted); min-width: 22px; text-align: right; }
+.tw-badge { font-size: 10.5px; font-weight: 650; padding: 2px 7px; border-radius: 999px; background: var(--tw-soft); white-space: nowrap; }
+.tw-badge.label { font-weight: 550; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.tw-badge.st-bad { background: rgba(235, 70, 60, .18); color: #ff8a80; }
+.tw-badge.st-warn { background: rgba(245, 170, 30, .18); color: #ffc65c; }
+.tw-badge.st-ok { background: rgba(50, 190, 110, .18); color: #6fdc9d; }
+.tw-badge.st-run, .tw-badge.st-info { background: rgba(70, 140, 255, .18); color: #8cb6ff; }
+.tw-badge.st-off, .tw-badge.st-wait { color: var(--tw-muted); }
+.tw-msg { margin: auto 0; padding: 8px 2px; font-size: 13px; color: var(--tw-muted); }
+.tw-msg p { margin: 0 0 8px; }
+.tw-msg button { border: 0; padding: 7px 14px; border-radius: 999px; cursor: pointer; background: var(--tw-accent); color: #fff; font: 600 12.5px Inter, system-ui, sans-serif; }
+/* row markers: what kind of thing it is */
+.tw-mark { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--tw-muted); }
+.tw-mark.mr { background: #fc6d26; }
+.tw-mark.mr.draft { background: transparent; box-shadow: inset 0 0 0 1.6px #fc6d26; }
+.tw-mark.issue { background: #6fa8ff; }
+.tw-mark.pipe.ok { background: #32be6e; } .tw-mark.pipe.bad { background: #eb463c; }
+.tw-mark.pipe.run { background: #468cff; animation: tw-pulse 1.4s ease-in-out infinite; }
+.tw-mark.pipe.wait, .tw-mark.pipe.off { background: rgba(127,127,127,.6); }
+@keyframes tw-pulse { 50% { opacity: .35; } }
+.tw-mark.jt { width: 12px; height: 12px; border-radius: 3px; }
+.tw-mark.jt.bug { background: #e5493a; } .tw-mark.jt.story { background: #63ba3c; } .tw-mark.jt.epic { background: #904ee2; }
+.tw-mark.jt.task { background: #4bade8; } .tw-mark.jt.subtask { background: #4bade8; border-radius: 50%; }
+/* Jira status lozenges and priority */
+.tw-badge.lozenge { text-transform: uppercase; letter-spacing: .03em; border-radius: 4px; font-size: 10px; }
+.tw-badge.lozenge.todo { background: rgba(127,127,127,.2); }
+.tw-badge.lozenge.doing { background: rgba(70,140,255,.2); color: #8cb6ff; }
+.tw-badge.lozenge.done { background: rgba(50,190,110,.2); color: #6fdc9d; }
+.tw-badge.prio::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: currentColor; }
+.tw-badge.prio.p-top { color: #ff6b5e; } .tw-badge.prio.p-high { color: #ff9b4a; } .tw-badge.prio.p-mid { color: #f2c94c; }
+.tw-badge.prio.p-low, .tw-badge.prio.p-min { color: #6fa8ff; }
+.widget.size-2x4 .tw-side .tw-badge:not(.lozenge):not(.st-bad), .widget.size-2x4 .tw-side time { display: none; }
+/* GitLab's own look ("Default"): dark, with an orange accent */
+.widget.type-gitlab.theme-own { background: linear-gradient(160deg, #2a2733 0%, #1d1b24 60%, #16141b 100%); border-color: rgba(255,255,255,.07); }
+.widget.type-gitlab .tw { --tw-accent: #fc6d26; }
+.widget.type-gitlab.theme-own .tw-msg button { background: #fc6d26; }
+/* Jira's own look ("Default"): white, with Jira blue */
+.widget.type-jira.theme-own { background: linear-gradient(170deg, #ffffff 0%, #f4f6fa 100%); color: #172b4d; border-color: rgba(9,30,66,.08); box-shadow: 0 14px 36px rgba(0,0,0,.22); }
+.widget.type-jira .tw { --tw-accent: #2684ff; }
+.widget.type-jira.theme-own .tw { --tw-muted: #626f86; --tw-soft: rgba(9,30,66,.06); --tw-line: rgba(9,30,66,.08); }
+.widget.type-jira.theme-own .tw-badge.lozenge.todo { background: #dfe1e6; color: #42526e; }
+.widget.type-jira.theme-own .tw-badge.lozenge.doing { background: #deebff; color: #0747a6; }
+.widget.type-jira.theme-own .tw-badge.lozenge.done { background: #e3fcef; color: #006644; }
+.widget.type-jira.theme-own .tw-badge.st-bad { background: #ffebe6; color: #bf2600; }
+.widget.type-jira.theme-own .tw-badge.st-warn { background: #fff7d6; color: #974f0c; }
+.widget.type-jira.theme-own .tw-badge.prio.p-mid { color: #b38600; }
+.widget.type-jira.theme-own .tw-msg button { background: #0c66e4; }
+/* priority is a coloured mark (name on hover), leaving room for the title */
+.tw-badge.prio { padding: 0; width: 14px; height: 14px; display: grid; place-items: center; background: none !important; font-size: 0; }
+.tw-badge.prio::before { margin: 0; width: 8px; height: 8px; border-radius: 2px; }
+.tw-badge.prio.p-top::before { box-shadow: 0 -3px 0 -1px currentColor; }
+.tw-side { max-width: 52%; }
+/* second line: ref · who, then the badges */
+.tw-meta { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+.tw-meta .tw-sub { flex: 0 1 auto; min-width: 0; }
+.tw-meta .tw-badge { flex: none; }
+.tw-side { max-width: none; }
+.tw-sub:empty { display: none; }
+.widget.size-2x4 .tw-meta .tw-badge:not(.lozenge):not(.st-bad) { display: none; }
+.tw-meta .tw-sub { flex-shrink: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Calendar connect: the path at a glance, then clear steps */
+.cal-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 14px; padding: 9px 11px; border-radius: 11px; background: rgba(255,255,255,.06); font-size: 12px; line-height: 1.4; }
+.cal-path span { font-weight: 600; color: rgba(255,255,255,.9); }
+.cal-path i { font-style: normal; color: rgba(255,255,255,.4); }
+.cal-steps li { padding-bottom: 2px; }
+.cal-steps li b { display: block; font-weight: 650; color: #fff; }
+.cal-steps li small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.6); }
+.cal-steps li em { font-style: normal; color: rgba(255,255,255,.88); font-weight: 600; }
+.cal-open { display: inline-block; margin: 6px 0 2px; padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.12); color: #fff !important; text-decoration: none; font-size: 12.5px; font-weight: 600; }
+.cal-open:hover { background: rgba(255,255,255,.2); }
+.cal-other { margin-top: 12px; font-size: 12.5px; color: rgba(255,255,255,.65); }
+.cal-other summary { cursor: pointer; font-weight: 600; color: rgba(255,255,255,.8); }
+.cal-other summary:hover { color: #fff; }
+.cal-other p { margin: 8px 0 0; line-height: 1.5; }
+.cal-other b, .cal-other em { font-style: normal; color: rgba(255,255,255,.9); }
+
+/* ---------- built-in wallpapers cut out with a mask (the hills in front of the clock) ---------- */
+.wall-fg { -webkit-mask-size: cover; mask-size: cover; -webkit-mask-position: 50% 42%; mask-position: 50% 42%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+
+/* ---------- clock colour (Settings → Wallpaper & clock) ---------- */
+/* A chosen colour wins over the automatic dark text for light wallpapers. The clock runs from a
+   lighter shade at the top through the colour to a deeper shade at the bottom, with a soft glow
+   of the same colour, so it shines instead of looking flat. The date takes a light tint of it. */
+body.clock-tint:not(.clock-mini) .clock {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--clock-fill) 45%, #fff) 0%,
+    color-mix(in srgb, var(--clock-fill) 80%, #fff) 35%,
+    var(--clock-fill) 70%,
+    color-mix(in srgb, var(--clock-fill) 78%, #000) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 0 42px color-mix(in srgb, var(--clock-fill) 38%, transparent)) drop-shadow(0 6px 28px rgba(0, 0, 0, .2));
+}
+body.clock-tint:not(.clock-mini) .date { color: color-mix(in srgb, var(--clock-fill) 45%, #fff); }
+/* Dark: the same soft charcoal the clock turns on a light wallpaper, not pure black. */
+body.clock-dark:not(.clock-mini) .clock {
+  background: linear-gradient(to bottom, rgba(22, 26, 28, .9) 0%, rgba(30, 36, 40, .82) 60%, rgba(40, 46, 50, .74) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 6px 30px rgba(255, 255, 255, .25));
+}
+body.clock-dark:not(.clock-mini) .date { color: rgba(17, 20, 22, .86); text-shadow: 0 1px 10px rgba(255,255,255,.35); }
+body.clock-tint.clock-mini .clock { color: var(--clock-fill); }
+.cc-row { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 10px; }
+.cc-swatch {
+  position: relative; box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.22); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15);
+  transition: transform .2s var(--ease), box-shadow .2s;
+}
+.cc-swatch:hover { transform: scale(1.1); }
+.cc-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px rgba(20,22,24,.9), 0 0 0 4px #fff; }
+.cc-swatch:focus-visible, .cc-custom:focus-within { outline: 2px solid #fff; outline-offset: 3px; }
+/* the 6th: your own colour in a thin rainbow ring; opens the colour picker */
+.cc-custom {
+  display: block; overflow: hidden; border: 0;
+  background: conic-gradient(from 90deg, #ff6b6b, #ffd36b, #8cff7a, #6be4ff, #7a86ff, #e86bff, #ff6b6b) !important;
+}
+.cc-custom::after {
+  content: ''; position: absolute; inset: 3px; border-radius: 50%; pointer-events: none;
+  background: var(--cc); box-shadow: 0 0 0 1.5px rgba(20,22,24,.55), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.cc-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; border-radius: 50%; }
+
+/* Fade at the bottom (Settings → Wallpaper & clock): the digits melt into the scene instead of
+   meeting the hills with a hard line. The digits' ink runs from .24em to 1.05em of the box
+   (Oswald, line-height 1, .1em top padding); the fade never reaches fully clear before the
+   digits end, so they are never cut, only faded. */
+body:not(.clock-mini) .clock {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em, rgba(0,0,0,.12) 1.12em, #000 1.12em);
+  mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em, rgba(0,0,0,.12) 1.12em, #000 1.12em);
+}
+body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-image: none; }
+
+/* ---------- long hints tucked behind an ⓘ (settings-ui.js → tidyHints) ---------- */
+.s-tipped { position: relative; }
+.s-tipped > .s-hint { position: absolute; left: 0; right: 0; top: 0; visibility: hidden; pointer-events: none; }
+.s-info {
+  display: inline-grid; place-items: center; vertical-align: -2px;
+  width: 18px; height: 18px; margin-left: 5px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: rgba(255,255,255,.5); cursor: help;
+  transition: color .15s, background .15s;
+}
+.s-info[hidden] { display: none; }
+.s-info:hover, .s-info:focus-visible { color: #fff; background: rgba(255,255,255,.12); outline: none; }
+.s-tip {
+  position: fixed; z-index: 1000; width: max-content; max-width: 260px; padding: 9px 12px; border-radius: 12px;
+  font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.92);
+  background: rgba(22, 26, 28, .92); border: 1px solid rgba(255,255,255,.14);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 12px 34px rgba(0,0,0,.4);
+  pointer-events: none; opacity: 0; transform: translateY(4px) scale(.97);
+  transition: opacity .16s ease, transform .2s cubic-bezier(.3,1.3,.5,1);
+}
+.s-tip.show { opacity: 1; transform: none; }

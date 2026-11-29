@@ -8,8 +8,10 @@ import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
-import { flip, exit, measure, play } from './motion.js';
+import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
+import { setClock24 } from './timefmt.js';
+import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
 const NOTES_URL = new URL('newtab.html#notes', location.href).href;
@@ -48,6 +50,10 @@ const DEFAULT_SETTINGS = {
   clockWeight: 400,    // 200–700 (variable font)
   dateScale: 100,      // % of the default date size
   dateWeight: 500,     // 300–800
+  clockColor: 'default', // 'default' | 'dark' | 'w0'–'w4' (from the wallpaper) | 'custom'
+  clockCustom: '#ffb36b',  // the colour picker's choice
+  wallBlur: 0,             // 0–20: how much the wallpaper is blurred
+  clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -63,7 +69,7 @@ const TYPE_KEYS = ['clockScale', 'clockWeight', 'dateScale', 'dateWeight', 'barS
 
 // The clock always belongs to the mode, even without separate setups.
 // Kept on profile.clock (plus its position as `top`) and copied into settings for the active mode.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'dateScale', 'dateWeight'];
+const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'dateScale', 'dateWeight', 'clockColor', 'clockCustom', 'clockFade'];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 function stashClock(st = state) {
   const p = st?.profiles && activeOf(st);
@@ -95,10 +101,28 @@ function normalize(st) {
     for (const a of p.apps) if (a.builtin === 'notes') a.url = NOTES_URL; // the extension's address can change
   }
   st.notesAdded = true;
+  // The search bar and Keep watching show or hide per mode (from the old shared switches).
+  for (const p of st.profiles) {
+    if (p.showSearch === undefined) p.showSearch = st.settings.searchOn !== false;
+    if (p.showWatch === undefined) p.showWatch = st.settings.watchOn !== false && (p.id !== 'work' || !!st.settings.watchInWork);
+  }
   // Older versions had one wallpaper for everything.
   const legacyWall = st.settings.wallpaper;
   for (const p of st.profiles) if (!p.wallpaper) p.wallpaper = legacyWall || 'builtin';
   delete st.settings.wallpaper;
+  // Prairie became Chill's wallpaper: switch Chill over once if it still had the old default.
+  if (!st.prairieDefault) {
+    const chill = st.profiles.find((p) => p.id === 'chill');
+    if (chill?.wallpaper === 'builtin') { chill.wallpaper = 'dusk'; if (chill.clock) delete chill.clock.top; }
+    st.prairieDefault = true;
+  }
+  // Dusk replaced Prairie as Chill's built-in wallpaper.
+  for (const p of st.profiles) if (p.wallpaper === 'prairie') p.wallpaper = 'dusk';
+  if (!st.duskDefault) {
+    const chill = st.profiles.find((p) => p.id === 'chill');
+    if (chill?.wallpaper === 'dusk' && chill.clock?.clockFade == null) chill.clock = { ...chill.clock, clockFade: 30 };
+    st.duskDefault = true;
+  }
   st.modeSettings = st.modeSettings || {};
   if (st.settings.splitModes && st.settingsMode && st.settingsMode !== st.activeProfile) {
     swapSettings(st, st.settingsMode, st.activeProfile);
@@ -139,12 +163,16 @@ function applyAllSettings() {
 
 function applyTypeStyle() {
   const st = state.settings, root = document.documentElement.style;
+  document.body.classList.toggle('no-date', st.showDate === false);
   root.setProperty('--clock-scale', st.clockScale / 100);
   root.setProperty('--clock-weight', st.clockWeight);
   root.setProperty('--date-scale', st.dateScale / 100);
   root.setProperty('--date-weight', st.dateWeight);
+  root.setProperty('--wall-blur', st.wallBlur || 0);
+  setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
 }
@@ -186,7 +214,10 @@ function freshState() {
     profiles: MODES.map((m) => ({
       id: m.id, name: m.name,
       apps: m.defaults.map(([name, url]) => ({ id: uid(), name, url, icon: null })),
+      wallpaper: m.id === 'chill' ? 'dusk' : 'builtin',
+      ...(m.id === 'chill' ? { clock: { clockFade: 30 } } : {}), // Dusk looks best with the clock fading into the hills
     })),
+    prairieDefault: true, duskDefault: true,
   };
 }
 
@@ -249,6 +280,7 @@ const clockEl = $('#clock');
 let lastMinute = '';
 function tick() {
   const now = new Date();
+  setClock24(state.settings.clock24); // every time on the page follows the clock's 12/24-hour choice
   let h = now.getHours();
   const m = String(now.getMinutes()).padStart(2, '0');
   if (!state.settings.clock24) h = h % 12 || 12;
@@ -275,12 +307,28 @@ function moveThumb(animate = true) {
   const active = nav.querySelector('button[aria-pressed="true"]');
   if (!thumb || !active) return;
   nav.classList.toggle('no-anim', !animate);
-  thumb.style.width = active.offsetWidth + 'px';
-  thumb.style.transform = `translateX(${active.offsetLeft}px)`;
-  if (!animate) requestAnimationFrame(() => nav.classList.remove('no-anim'));
+  const from = { x: thumb._x ?? active.offsetLeft, w: thumb._w ?? active.offsetWidth };
+  const to = { x: active.offsetLeft, w: active.offsetWidth };
+  thumb.style.width = to.w + 'px';
+  thumb.style.transform = `translateX(${to.x}px)`;
+  thumb._x = to.x; thumb._w = to.w;
+  if (!animate) { requestAnimationFrame(() => nav.classList.remove('no-anim')); return; }
+  if (reducedMotion() || (from.x === to.x && from.w === to.w)) return;
+  // Jelly: the thumb stretches across to the new mode, then its trailing edge catches up with a little bounce.
+  const left = Math.min(from.x, to.x), span = Math.max(from.x + from.w, to.x + to.w) - left;
+  thumb.getAnimations().forEach((an) => an.cancel());
+  thumb.animate([
+    { transform: `translateX(${from.x}px)`, width: from.w + 'px' },
+    { transform: `translateX(${to.x > from.x ? from.x : left}px)`, width: span + 'px', offset: 0.45 },
+    { transform: `translateX(${to.x}px)`, width: to.w + 'px' },
+  ], { duration: 520, easing: 'cubic-bezier(.3, 1.25, .5, 1)' });
+  active.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 380, delay: 120, easing: 'cubic-bezier(.3,1.4,.5,1)' });
 }
 
 const modesOn = () => state.settings.modesOn !== false;
+// Per-mode switches: the search bar and Keep watching can be hidden in one mode and shown in another.
+const searchShown = () => profile().showSearch !== false;
+const watchShown = () => profile().showWatch !== false;
 
 function renderProfiles() {
   const nav = $('#profiles');
@@ -403,6 +451,7 @@ async function switchMode(id) {
   lastMinute = '';
   applyTypeStyle();
   if (state.settings.splitModes) applyAllSettings();
+  applySearchOn();
   let shown;
   const wallShown = new Promise((r) => { shown = r; });
   applyWallpaper(shown).catch(() => {}).finally(shown);
@@ -462,6 +511,7 @@ function tileFor(app) {
   const a = document.createElement('a');
   a.className = 'tile';
   a.href = app.url;
+  if (state.settings.appsNewTab && !app.builtin) { a.target = '_blank'; a.rel = 'noopener'; }
   a.dataset.id = app.id;
   a.setAttribute('role', 'listitem');
   a.setAttribute('aria-label', app.name);
@@ -979,6 +1029,11 @@ const POPULAR = {
     ['Claude', 'https://claude.ai/'], ['ChatGPT', 'https://chatgpt.com/'], ['LinkedIn', 'https://www.linkedin.com/'],
     ['Outlook', 'https://outlook.office.com/'], ['Teams', 'https://teams.microsoft.com/'], ['Zoom', 'https://app.zoom.us/'],
     ['Canva', 'https://www.canva.com/'], ['Trello', 'https://trello.com/'],
+    ['Google Meet', 'https://meet.google.com/'], ['Gemini', 'https://gemini.google.com/'], ['Perplexity', 'https://www.perplexity.ai/'],
+    ['Jira', 'https://www.atlassian.com/software/jira'], ['Asana', 'https://app.asana.com/'], ['Linear', 'https://linear.app/'],
+    ['Miro', 'https://miro.com/'], ['Dropbox', 'https://www.dropbox.com/'], ['Airtable', 'https://airtable.com/'],
+    ['ClickUp', 'https://app.clickup.com/'], ['Google Keep', 'https://keep.google.com/'], ['Microsoft 365', 'https://www.office.com/'],
+    ['Stack Overflow', 'https://stackoverflow.com/'], ['Discord', 'https://discord.com/app'], ['Todoist', 'https://app.todoist.com/'],
   ],
 };
 const addSheet = $('#addSheet');
@@ -996,7 +1051,11 @@ function openAddSheet(tab = 'apps') {
 }
 function showAddTab(tab) {
   addSheet.querySelectorAll('#addTabs button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tab === tab)));
-  addSheet.querySelectorAll('.as-pane').forEach((p) => { p.hidden = p.dataset.pane !== tab; });
+  addSheet.querySelectorAll('.as-pane').forEach((p) => {
+    const was = p.hidden;
+    p.hidden = p.dataset.pane !== tab;
+    if (was && !p.hidden && !reducedMotion()) p.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  });
 }
 addSheet.querySelectorAll('#addTabs button').forEach((b) => b.addEventListener('click', () => showAddTab(b.dataset.tab)));
 $('#addClose').addEventListener('click', () => addSheet.close());
@@ -1174,7 +1233,7 @@ $('#asAdd').addEventListener('submit', async (e) => {
   await renderDock();
 });
 
-async function renderPopular() {
+async function renderPopular({ fan = false } = {}) {
   const sets = $('#popSets');
   sets.innerHTML = '';
   for (const [id, label] of [['chill', 'Chill picks'], ['work', 'Work picks']]) {
@@ -1182,7 +1241,7 @@ async function renderPopular() {
     b.type = 'button';
     b.textContent = label;
     b.setAttribute('aria-checked', String(popSet === id));
-    b.addEventListener('click', () => { popSet = id; renderPopular(); });
+    b.addEventListener('click', () => { if (popSet === id) return; popSet = id; renderPopular({ fan: true }); });
     sets.append(b);
   }
   $('#popTitle').textContent = modesOn() ? `Popular apps · adding to ${profile().name}` : 'Popular apps';
@@ -1201,7 +1260,8 @@ async function renderPopular() {
     b.type = 'button';
     b.dataset.host = host;
     b.className = 'pop-item' + (have.has(host) ? ' added' : '');
-    b.title = have.has(host) ? `${name} is already in your bar` : `Add ${name}`;
+    b.title = have.has(host) ? `Remove ${name} from your bar` : `Add ${name}`;
+    b.setAttribute('aria-pressed', String(have.has(host)));
     b.innerHTML = `<span class="pop-icon${hit ? ' full' : ''}"><img alt=""></span><span class="pop-name"></span><span class="pop-tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
     b.querySelector('.pop-name').textContent = name;
     const img = b.querySelector('img');
@@ -1210,17 +1270,45 @@ async function renderPopular() {
     img.onerror = () => { img.onerror = null; img.parentElement.classList.add('full'); img.src = letterTile(name); };
     if (!popFresh(saved)) queuePopIcon(name, url, host);
     b.addEventListener('click', async () => {
-      if (b.classList.contains('added')) return;
+      if (b.classList.contains('added')) {
+        // Ticked: untick to take it off the bar.
+        const p = profile();
+        p.apps = p.apps.filter((a) => hostOf(a.url) !== host);
+        popAnim(b, false);
+        b.classList.remove('added');
+        b.title = `Add ${name}`;
+        b.setAttribute('aria-pressed', 'false');
+        save();
+        await renderDock();
+        return;
+      }
       const app = { id: uid(), name, url, icon: null };
       const cached = popIcons[host]?.icon;
       if (cached) await applyIcon(app, cached);
       profile().apps.push(app);
+      popAnim(b, true);
       b.classList.add('added');
+      b.title = `Remove ${name} from your bar`;
+      b.setAttribute('aria-pressed', 'true');
       save();
       await renderDock();          // without a cached icon it's looked up in the background
     });
     grid.append(b);
   }
+  // Switching between Chill and Work picks: the new ones fan in.
+  if (fan && !reducedMotion()) [...grid.children].forEach((el, i) => el.animate(
+    [{ opacity: 0, transform: 'translateY(10px) scale(.94)' }, { opacity: 1, transform: 'none' }],
+    { duration: 380, delay: Math.min(i, 18) * 18, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+}
+
+// Adding pops the icon up; removing gives it a little squash.
+function popAnim(b, added) {
+  if (reducedMotion()) return;
+  const icon = b.querySelector('.pop-icon');
+  icon.animate(added
+    ? [{ transform: 'scale(1)' }, { transform: 'scale(.82)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }]
+    : [{ transform: 'scale(1)' }, { transform: 'scale(.86)' }, { transform: 'scale(1)' }],
+  { duration: added ? 420 : 300, easing: 'cubic-bezier(.3,1.4,.5,1)' });
 }
 
 // "Notes" in the add sheet: ticked when it's on the bar; tap to add it back or take it off.
@@ -1238,6 +1326,7 @@ function notesPopItem() {
     const apps = profile().apps;
     const i = apps.findIndex((a) => a.builtin === 'notes');
     if (i >= 0) apps.splice(i, 1); else apps.push(notesApp());
+    popAnim(b, i < 0);
     sync();
     save();
     await renderDock();
@@ -1256,7 +1345,8 @@ function renderWidgetCards() {
     card.innerHTML = '<span class="wc-name"></span><span class="wc-desc"></span>';
     card.querySelector('.wc-name').textContent = t.name;
     card.querySelector('.wc-desc').textContent = t.description;
-    card.addEventListener('click', () => {
+    card.addEventListener('click', async () => {
+      if (!reducedMotion()) await card.animate([{ transform: 'scale(1)' }, { transform: 'scale(.95)' }, { transform: 'scale(1.02)' }], { duration: 220, easing: 'cubic-bezier(.3,1.4,.5,1)' }).finished.catch(() => {});
       addSheet.close();
       if (state.settings.widgetsShown === false) { state.settings.widgetsShown = true; applyWidgetsShown(); }
       widgets.add(type);
@@ -1291,7 +1381,7 @@ const SETTINGS = [
     id: 'wallpaper',
     title: 'Wallpaper & clock',
     icon: ICON.wallpaper,
-    summary: () => `${modesOn() ? profile().name + ': ' : ''}${currentWallRec?.name || 'Mountains'} · clock at ${currentClockTop()}%`,
+    summary: () => `${modesOn() ? profile().name + ': ' : ''}${currentWallRec?.name || BUILTINS[profile().wallpaper]?.name || 'Mountains'} · clock at ${currentClockTop()}%`,
     items: [
       {
         type: 'custom',
@@ -1299,28 +1389,44 @@ const SETTINGS = [
         refresh: () => { $('#wallFor').textContent = modesOn() ? `Wallpaper for ${profile().name} mode` : 'Wallpaper'; renderWallGrid(); },
       },
       {
-        type: 'group',
-        label: 'Create your own',
-        items: [{
-          type: 'custom',
-          render: (el) => {
-            el.innerHTML = `<div class="engine-row">
-              <div class="s-label"><div class="s-title">3D Wallpaper Engine</div><div class="s-hint" id="engineSub"></div>
-              <div class="engine-progress" id="engineProg" hidden><span></span></div></div>
-              <div class="s-btns" id="engineActions"></div></div>`;
-          },
-          refresh: () => renderEngineRow(),
-        }],
+        type: 'custom',
+        render: (el) => {
+          // A drop-down: the name and its state; the description and buttons open below it.
+          el.innerHTML = `<details class="engine-dd">
+            <summary><span class="s-title">3D Wallpaper Engine</span><span class="engine-state" id="engineState"></span>
+              <svg class="chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></summary>
+            <div class="engine-body">
+              <p class="engine-desc" id="engineSub"></p>
+              <div class="engine-progress" id="engineProg" hidden><span></span></div>
+              <div class="engine-btns" id="engineActions"></div>
+            </div></details>`;
+        },
+        refresh: () => renderEngineRow(),
       },
       {
-        type: 'toggle', key: 'clockMini', label: 'Small clock at the top',
+        type: 'toggle', key: 'clockMini', label: 'Small clock at the top', advanced: true,
         hint: 'Sits in the top bar, in line with the mode switch',
         onChange: () => applyTypeStyle(),
       },
+      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
       { type: 'slider', label: 'Clock position', min: 2, max: 40, step: 0.5, format: pct, get: currentClockTop, set: setClockTop, when: () => !state.settings.clockMini },
-      { type: 'toggle', key: 'clock24', label: '24-hour clock', onChange: () => { lastMinute = ''; } },
       {
-        type: 'group',
+        type: 'toggle', key: 'clock24', label: '24-hour time',
+        hint: () => (state.settings.clock24 ? 'Clock, widgets and weather show 15:45' : 'Off: 12-hour, like 3:45 pm, everywhere'),
+        onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
+      },
+      {
+        type: 'slider', label: 'Clock fade', hint: 'Fades the clock out toward its bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
+        get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
+        when: () => !state.settings.clockMini,
+      },
+      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); }, when: () => !state.settings.clockMini },
+      {
+        type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the clock',
+        get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
+      },
+      {
+        type: 'group', advanced: true,
         label: 'Clock & date style',
         items: [
           typeSlider('clockScale', 'Clock size', 50, 150, 1, pct),
@@ -1345,16 +1451,17 @@ const SETTINGS = [
     id: 'search',
     title: 'Search',
     icon: ICON.search,
-    summary: () => (state.settings.searchOn === false ? 'Off' : `${(ENGINES.find((e) => e.id === state.settings.searchEngine) || ENGINES[0]).name}${state.settings.searchApps === false ? '' : ' · finds your apps too'}`),
+    summary: () => (!searchShown() ? (modesOn() ? `Off in ${profile().name}` : 'Off') : `${(ENGINES.find((e) => e.id === state.settings.searchEngine) || ENGINES[0]).name}${state.settings.searchApps === false ? '' : ' · finds your apps too'}`),
     items: [
       {
-        type: 'toggle', key: 'searchOn', label: 'Show search bar',
-        hint: 'Turn off to give widgets more room. Enter opens the top app, Shift + Enter searches the web.',
+        type: 'toggle', label: 'Show search bar',
+        hint: () => (modesOn() ? `Just for ${profile().name} mode` : ''),
+        get: () => searchShown(), set: (v) => { profile().showSearch = v; save(); },
         onChange: () => applySearchOn(),
       },
       {
-        type: 'custom', when: () => state.settings.searchOn !== false,
-        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Search with</div><div class="s-hint">Pick in the search bar too. The last one you use is remembered.</div></div><select class="s-select" id="engineSelect"></select>'; el.querySelector('select').addEventListener('change', (e) => { state.settings.searchEngine = e.target.value; save(); searchUI.refresh(); settingsUI.refresh(); }); },
+        type: 'custom', when: () => searchShown(),
+        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Search with</div><div class="s-hint">You can also pick it in the search bar</div></div><select class="s-select" id="engineSelect"></select>'; el.querySelector('select').addEventListener('change', (e) => { state.settings.searchEngine = e.target.value; save(); searchUI.refresh(); settingsUI.refresh(); }); },
         refresh: () => {
           const sel = $('#engineSelect');
           if (!sel.options.length) for (const e of ENGINES) sel.add(new Option(e.name, e.id));
@@ -1362,27 +1469,27 @@ const SETTINGS = [
         },
       },
       {
-        type: 'toggle', label: 'Remember last service', when: () => state.settings.searchOn !== false,
+        type: 'toggle', label: 'Remember last service', advanced: true, when: () => searchShown(),
         hint: () => (state.settings.searchRemember === false ? 'Each new tab starts with the service above' : 'The one you pick in the search bar becomes the default'),
         get: () => state.settings.searchRemember !== false, set: (v) => { state.settings.searchRemember = v; save(); },
       },
       {
-        type: 'toggle', label: 'Find my apps', when: () => state.settings.searchOn !== false,
+        type: 'toggle', label: 'Find my apps', advanced: true, when: () => searchShown(),
         hint: 'Show your apps that match as you type',
         get: () => state.settings.searchApps !== false, set: (v) => { state.settings.searchApps = v; save(); }, onChange: () => searchUI.refresh(),
       },
       {
-        type: 'segment', label: 'Open in', when: () => state.settings.searchOn !== false,
+        type: 'segment', label: 'Open in', advanced: true, when: () => searchShown(),
         options: [{ value: false, label: 'Same tab' }, { value: true, label: 'New tab' }],
         get: () => !!state.settings.searchNewTab, set: (v) => { state.settings.searchNewTab = v; save(); },
       },
       {
-        type: 'toggle', label: 'Start typing anywhere', when: () => state.settings.searchOn !== false,
+        type: 'toggle', label: 'Start typing anywhere', advanced: true, when: () => searchShown(),
         hint: 'Typing on the page jumps into search. / always works',
         get: () => state.settings.searchAnywhere !== false, set: (v) => { state.settings.searchAnywhere = v; save(); },
       },
       {
-        type: 'toggle', label: 'Keyboard hints', when: () => state.settings.searchOn !== false,
+        type: 'toggle', label: 'Keyboard hints', advanced: true, when: () => searchShown(),
         hint: 'The Enter / Shift + Enter line under the search bar',
         get: () => state.settings.searchHints !== false, set: (v) => { state.settings.searchHints = v; save(); }, onChange: () => searchUI.refresh(),
       },
@@ -1400,13 +1507,11 @@ const SETTINGS = [
         options: [{ value: 'bar', label: 'Bar' }, { value: 'drawer', label: 'Drawer' }],
         onChange: () => renderDock(),
       },
+      { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
       {
-        type: 'group',
-        label: 'Size & layout',
-        items: [
-          { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, onChange: () => renderDock() },
-          { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
-        ],
+        type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab', advanced: true,
+        hint: 'Keeps this page open behind them', onChange: () => renderDock(),
       },
       {
         type: 'text', key: 'brandfetchId', label: 'Brandfetch client ID', advanced: true,
@@ -1434,6 +1539,7 @@ const SETTINGS = [
     id: 'widgets',
     title: 'Widgets',
     icon: ICON.widgets,
+    advanced: true,
     summary: () => (state.settings.widgetsFree ? 'Move freely' : 'Snap to grid'),
     items: [
       {
@@ -1448,22 +1554,19 @@ const SETTINGS = [
     title: 'Keep watching',
     icon: ICON.watch,
     summary: () => {
-      if (state.settings.watchOn === false) return 'Off';
+      if (!watchShown()) return modesOn() ? `Off in ${profile().name}` : 'Off';
       const on = WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false).map((svc) => svc.name);
-      return on.length ? `${on.join(', ')}${modesOn() && !state.settings.watchInWork ? ' · Chill mode' : ''}` : 'Off';
+      return on.length ? on.join(', ') : 'Off';
     },
     items: [
       {
-        type: 'toggle', key: 'watchOn', label: 'Show Keep watching',
-        hint: 'Turn off to give widgets more room', onChange: () => renderContinue(),
-      },
-      {
-        type: 'toggle', key: 'watchInWork', label: 'Show in Work mode',
-        hint: 'Off by default, so Work stays focused',
-        when: () => state.settings.watchOn !== false && modesOn(), onChange: () => renderContinue(),
+        type: 'toggle', label: 'Show Keep watching',
+        hint: () => (modesOn() ? `Just for ${profile().name} mode` : 'Pick up shows where you left off'),
+        get: () => watchShown(), set: (v) => { profile().showWatch = v; save(); },
+        onChange: () => renderContinue(),
       },
     ].concat(WATCH_SERVICES.map((svc) => ({
-      type: 'toggle', key: svc.setting, label: svc.name, when: () => state.settings.watchOn !== false,
+      type: 'toggle', key: svc.setting, label: svc.name, advanced: true, when: () => watchShown(),
       hint: {
         prime: 'Your last show with time left',
         netflix: 'Artwork appears once you’ve browsed Netflix in this browser',
@@ -1510,7 +1613,7 @@ const SETTINGS = [
         refresh: renderModeList,
       },
       {
-        type: 'toggle', label: 'Separate setups', when: modesOn,
+        type: 'toggle', label: 'Separate setups', advanced: true, when: modesOn,
         hint: 'Each mode keeps its own app bar, weather and night mode. Wallpapers and the clock are always separate.',
         get: () => !!state.settings.splitModes,
         set: (v) => { setSplitModes(v); syncAdvanced(); },
@@ -1546,7 +1649,7 @@ function setClockTop(v) {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (k.startsWith('pinterest:') || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   const blob = new Blob([JSON.stringify({ betterTab: 1, ...all }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1657,7 +1760,14 @@ function renderModeList() {
 
 /* ============================ wallpaper ============================ */
 
-const BUILTIN = { bg: 'assets/wallpaper.jpg', fg: 'assets/wallpaper-fg.webp' };
+// Built-in wallpapers. fg: a cut-out picture drawn over the clock; mask: the same photo again,
+// cut to the mask's shape (white = in front of the clock).
+const BUILTINS = {
+  builtin: { name: 'Mountains', bg: 'assets/wallpaper.jpg', fg: 'assets/wallpaper-fg.webp', thumb: 'assets/wallpaper-thumb.jpg' },
+  dusk: { name: 'Dusk', bg: 'assets/wallpaper-dusk.jpg', fg: 'assets/wallpaper-dusk-fg.webp', thumb: 'assets/wallpaper-dusk-thumb.jpg', clockTop: 20, clockFade: 30 },
+  glen: { name: 'Glen', bg: 'assets/wallpaper-glen.jpg', fg: 'assets/wallpaper-glen-fg.webp', thumb: 'assets/wallpaper-glen-thumb.jpg', clockTop: 13.5, clockFade: 20 },
+  mist: { name: 'Mist', bg: 'assets/wallpaper-mist.jpg', fg: 'assets/wallpaper-mist-fg.webp', thumb: 'assets/wallpaper-mist-thumb.jpg', clockTop: 10, clockFade: 20 },
+};
 const DEFAULT_CLOCK_TOP = 14; // vh
 let currentWallRec = null;    // the saved record of the wallpaper on screen (null = built-in)
 
@@ -1666,6 +1776,8 @@ function currentClockTop() {
   const own = profile().clock?.top;
   if (own != null) return own;
   if (currentWallRec) return currentWallRec.clockTop ?? DEFAULT_CLOCK_TOP;
+  const b = BUILTINS[profile().wallpaper];
+  if (b?.clockTop != null) return b.clockTop;
   return state.settings.builtinClockTop ?? DEFAULT_CLOCK_TOP;
 }
 function applyClockTop(v = currentClockTop()) {
@@ -1680,12 +1792,93 @@ const loadImg = (el, src) => new Promise((resolve) => {
   el.src = src;
 });
 
+// Text that sits right on the wallpaper (date, clock, "Keep watching") turns dark when the
+// picture behind it is light, so it stays readable on a white or pale wallpaper.
+function readWallBrightness() {
+  try {
+    const W = 96, H = Math.max(24, Math.round(96 * innerHeight / innerWidth));
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    // Same crop as the page: cover, centred at 50% 42%.
+    const iw = wallBg.naturalWidth, ih = wallBg.naturalHeight;
+    if (!iw || !ih) return;
+    const k = Math.max(W / iw, H / ih), dw = iw * k, dh = ih * k;
+    g.drawImage(wallBg, (W - dw) * 0.5, (H - dh) * 0.42, dw, dh);
+    if (!wallFg.classList.contains('none') && wallFg.naturalWidth) g.drawImage(wallFg, (W - dw) * 0.5, (H - dh) * 0.42, dw, dh);
+    const band = (y0, y1, x0 = 0.2, x1 = 0.8) => {
+      const d = g.getImageData(Math.round(W * x0), Math.round(H * y0), Math.max(1, Math.round(W * (x1 - x0))), Math.max(1, Math.round(H * (y1 - y0)))).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      return sum / (d.length / 4);
+    };
+    document.body.classList.toggle('wall-light-top', band(0.05, 0.55) > 0.68);   // date and clock
+    document.body.classList.toggle('wall-light-bottom', band(0.62, 0.86) > 0.68); // Keep watching label
+  } catch { /* a picture we can't read: keep the usual white text */ }
+}
+// Five colours taken from the wallpaper, for the clock's colour choices.
+// Picked by how much of the picture they cover (more vivid counts more), kept apart from each
+// other, and lifted to a readable brightness.
+let wallPalette = [];
+function readWallPalette() {
+  wallPalette = pictureColors(wallBg);
+  applyClockColor();
+  if (sdlg.open) settingsUI.refresh();
+}
+
+/** The clock's colour: Default (the usual soft white), Dark, a wallpaper colour, or your own. */
+function clockFill() {
+  return clockFillFor(state.settings.clockColor || 'default', wallPalette, state.settings.clockCustom);
+}
+function applyClockColor() {
+  const fill = clockFill();
+  document.body.classList.toggle('clock-tint', !!fill && state.settings.clockColor !== 'dark');
+  document.body.classList.toggle('clock-dark', state.settings.clockColor === 'dark');
+  if (fill) document.documentElement.style.setProperty('--clock-fill', fill);
+  const fade = (state.settings.clockFade ?? 0) / 100;
+  document.body.classList.toggle('clock-fade-off', !fade);
+  document.documentElement.style.setProperty('--clock-fade', fade);
+}
+
+function renderClockColors(el) {
+  const st = state.settings;
+  const opts = [
+    ...BASE_SWATCHES,
+    ...wallPalette.map((c, i) => ({ id: 'w' + i, label: `From the wallpaper (${c})`, bg: swatchBg(c) })),
+  ];
+  el.innerHTML = '<div class="s-label"><div class="s-title">Clock colour</div><div class="s-hint">Five picked from your wallpaper, or choose your own</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>';
+  const row = el.querySelector('.cc-row');
+  const pick = (id) => { st.clockColor = id; applyClockColor(); save(); row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === id))); };
+  for (const o of opts) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'cc-swatch'; b.dataset.id = o.id; b.title = o.label;
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-label', o.label);
+    b.setAttribute('aria-checked', String((st.clockColor || 'default') === o.id));
+    b.style.background = o.bg;
+    b.addEventListener('click', () => pick(o.id));
+    row.append(b);
+  }
+  // 6th: your own colour
+  const lab = document.createElement('label');
+  lab.className = 'cc-swatch cc-custom'; lab.dataset.id = 'custom'; lab.title = 'Pick your own colour';
+  lab.setAttribute('role', 'radio'); lab.setAttribute('aria-checked', String(st.clockColor === 'custom'));
+  lab.style.setProperty('--cc', st.clockCustom || '#ffb36b');
+  const inp = Object.assign(document.createElement('input'), { type: 'color', value: st.clockCustom || '#ffb36b' });
+  inp.setAttribute('aria-label', 'Pick your own colour');
+  inp.addEventListener('input', () => { st.clockCustom = inp.value; lab.style.setProperty('--cc', inp.value); pick('custom'); });
+  inp.addEventListener('click', () => { if (st.clockColor !== 'custom') pick('custom'); });
+  lab.append(inp);
+  row.append(lab);
+}
+
+addEventListener('resize', () => { clearTimeout(readWallBrightness.t); readWallBrightness.t = setTimeout(readWallBrightness, 300); });
+
 // onShow runs as soon as the new picture starts showing; the promise settles once the blend is done.
 async function applyWallpaper(onShow) {
   let id = profile().wallpaper || 'builtin';
-  let pick = BUILTIN, urls = [];
+  let pick = BUILTINS[id] || BUILTINS.builtin, urls = [];
   let rec = null;
-  if (id !== 'builtin') {
+  if (!BUILTINS[id]) {
     try {
       const w = await getWallpaper(id);
       if (w?.bg) {
@@ -1694,8 +1887,8 @@ async function applyWallpaper(onShow) {
         const fg = w.fg ? URL.createObjectURL(w.fg) : null;
         urls = [bg, fg].filter(Boolean);
         pick = { bg, fg };
-      } else id = 'builtin';
-    } catch { id = 'builtin'; }
+      } else { id = 'builtin'; pick = BUILTINS.builtin; }
+    } catch { id = 'builtin'; pick = BUILTINS.builtin; }
   }
   currentWallRec = rec;
   if (id === shownWall) { urls.forEach(URL.revokeObjectURL); applyClockTop(); onShow?.(); return; }
@@ -1710,11 +1903,15 @@ async function applyWallpaper(onShow) {
   });
   await Promise.all(ghosts.map((g) => g.decode().catch(() => {})));
   wallFg.classList.remove('ready');
+  const fgSrc = pick.fg || (pick.mask ? pick.bg : null);
+  wallFg.style.webkitMaskImage = wallFg.style.maskImage = pick.mask ? `url("${pick.mask}")` : '';
   await Promise.all([
     loadImg(wallBg, pick.bg),
-    pick.fg ? loadImg(wallFg, pick.fg) : Promise.resolve(),
+    fgSrc ? loadImg(wallFg, fgSrc) : Promise.resolve(),
   ]);
-  wallFg.classList.toggle('none', !pick.fg);
+  wallFg.classList.toggle('none', !fgSrc);
+  readWallBrightness();
+  readWallPalette();
   applyClockTop();
   if (sdlg.open) settingsUI.refresh();
   onShow?.();
@@ -1735,8 +1932,8 @@ async function renderWallGrid() {
   thumbUrls.forEach(URL.revokeObjectURL); thumbUrls = [];
   let mine = [];
   try { mine = await listWallpapers(); } catch { /* storage unavailable */ }
-  const items = [{ id: 'builtin', name: 'Mountains', thumb: 'assets/wallpaper-thumb.jpg' },
-    ...mine.map((w) => { const u = URL.createObjectURL(w.thumb); thumbUrls.push(u); return { id: w.id, name: w.name, thumb: u, mine: true }; })];
+  const items = [...['dusk', 'glen', 'mist', 'builtin'].map((id) => ({ id, name: BUILTINS[id].name, thumb: BUILTINS[id].thumb })),
+    ...mine.map((w) => { const u = URL.createObjectURL(w.thumb); thumbUrls.push(u); return { id: w.id, name: w.name, thumb: u, mine: true, clockFade: w.clockFade }; })];
   grid.innerHTML = '';
   for (const it of items) {
     const b = document.createElement('button');
@@ -1765,8 +1962,12 @@ async function renderWallGrid() {
     b.addEventListener('click', () => {
       const p = profile();
       if (p.wallpaper !== it.id && p.clock) delete p.clock.top; // a new wallpaper brings its own clock spot
+      // Each wallpaper comes with the clock fade it looks best with (built-ins, and ones made in the engine).
+      const fade = BUILTINS[it.id]?.clockFade ?? it.clockFade;
+      if (p.wallpaper !== it.id && fade != null) { state.settings.clockFade = fade; stashClock(); applyClockColor(); }
       p.wallpaper = it.id;
       save(); applyWallpaper();
+      if (sdlg.open) settingsUI.refresh();
       grid.querySelectorAll('.wall-item').forEach((el) => el.setAttribute('aria-checked', String(el === b)));
     });
     grid.append(b);
@@ -1822,19 +2023,20 @@ async function renderEngineRow() {
   const box = $('#engineActions'), sub = $('#engineSub');
   if (engineBusy) return;
   const installed = await engineInstalled();
+  $('#engineState').textContent = installed ? 'Installed' : 'Not installed';
   box.innerHTML = '';
   const mk = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls; b.textContent = label; b.addEventListener('click', fn); box.append(b); return b; };
   if (installed) {
-    sub.textContent = `Turns your photo into a wallpaper with the clock behind the scene. Installed, about ${MODEL_SIZE_MB} MB. Removing it keeps the wallpapers you’ve made.`;
-    mk('Create', 'primary', openEngine);
-    mk('Remove', 'danger-ghost', async () => {
+    sub.textContent = `Turns your photo into a wallpaper with the clock behind the scene. Uses about ${MODEL_SIZE_MB} MB. Removing it keeps the wallpapers you’ve made.`;
+    mk('Open', 'primary sm', openEngine);
+    mk('Remove', 'ghost sm engine-remove', async () => {
       if (!(await uiConfirm({ title: 'Remove the 3D Wallpaper Engine?', message: `Frees about ${MODEL_SIZE_MB} MB. Wallpapers you’ve made stay, and you can download it again any time.`, confirmLabel: 'Remove', danger: true }))) return;
       await removeEngine();
       renderEngineRow();
     });
   } else {
     sub.textContent = `Turn your own photos into wallpapers with the clock behind the scene. Optional ${MODEL_SIZE_MB} MB download.`;
-    mk('Download', 'primary', async (e) => {
+    mk('Download', 'primary sm', async (e) => {
       engineBusy = true;
       const btn = e.currentTarget, bar = $('#engineProg');
       btn.disabled = true; bar.hidden = false;
@@ -1998,6 +2200,16 @@ function updateContinueEdges() {
   const max = continueRow.scrollWidth - continueRow.clientWidth;
   continueEl.classList.toggle('overflow-l', continueRow.scrollLeft > 4);
   continueEl.classList.toggle('overflow-r', continueRow.scrollLeft < max - 4);
+  // Fade the cards that cross a scrollable edge (see .watch-card.at-edge in styles.css).
+  const row = continueRow.getBoundingClientRect();
+  const fl = continueRow.scrollLeft > 4, fr = continueRow.scrollLeft < max - 4;
+  for (const card of continueRow.children) {
+    const r = card.getBoundingClientRect();
+    const a = fl ? row.left - r.left : -9999, b = fr ? row.right - r.left : 9999;
+    const edge = a > -72 || b < r.width + 72;
+    card.classList.toggle('at-edge', edge);
+    if (edge) { card.style.setProperty('--fa', a + 'px'); card.style.setProperty('--fb', b + 'px'); }
+  }
 }
 continueRow.addEventListener('scroll', updateContinueEdges, { passive: true });
 new ResizeObserver(updateContinueEdges).observe(continueRow);
@@ -2039,8 +2251,7 @@ function serviceIcon(svc) {
 }
 
 async function renderContinue() {
-  const work = modesOn() && state.activeProfile === 'work';
-  const shown = state.settings.watchOn !== false && (!work || state.settings.watchInWork);
+  const shown = watchShown(); // per mode
   const on = !shown ? [] : WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false);
   const got = on.length ? await store.get(on.map((svc) => watchKey(svc.id))) : {};
   const items = on
@@ -2153,7 +2364,7 @@ const searchUI = createSearch({
   }),
 });
 function applySearchOn() {
-  const hide = state.settings.searchOn === false;
+  const hide = !searchShown(); // per mode
   if (searchEl.hidden === hide) return;
   flip(() => [searchEl, continueEl], () => { searchEl.hidden = hide; }, { enter: booted });
 }

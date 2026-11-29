@@ -18,6 +18,9 @@
 import { uiConfirm } from './ui-dialog.js';
 import * as P from './pinterest.js';
 import { extraWidgets } from './widgets-more.js';
+import { teamWidgets } from './team-widgets.js';
+import { fmtTime, use24 } from './timefmt.js';
+import { tidyHints } from './settings-ui.js';
 
 // Widgets have no name heading unless their type asks for one (showName: true, e.g. To-do).
 // A type with its own switch (ownName, e.g. App folder) lets each widget choose.
@@ -80,6 +83,7 @@ export const WIDGET_TYPES = {
     name: 'To-do',
     description: 'A checklist. Add it again for another list.',
     icon: ICONS.todo,
+    size: '2x2', // new ones start small
     sizes: ['2x2', '2x4', '4x2', '4x4'],
     theme: {}, // its own look ("Default"): white
     create: () => ({ items: [], title: 'To-do' }),
@@ -301,6 +305,7 @@ export const WIDGET_TYPES = {
     icon: ICONS.clock,
     hideName: true, // the cities say what it is
     theme: {}, // its own look ("Default"): white card, dark type, a red "now" marker
+    size: '2x2', // new ones start small
     sizes: ['2x2', '2x4', '4x2', '4x4'],
     create: () => ({ clocks: [{ tz: 'America/New_York' }] }),
     mount(body, w, api) {
@@ -348,7 +353,7 @@ export const WIDGET_TYPES = {
 
       function tick() {
         const now = new Date();
-        const h12 = d.format === '12' ? true : d.format === '24' ? false : !api.settings?.().clock24;
+        const h12 = d.format === '12' ? true : d.format === '24' ? false : !use24();
         const here = offsetMin(now, HERE_TZ);
         for (const li of list.children) {
           const tz = li.dataset.tz;
@@ -525,7 +530,7 @@ export const WIDGET_TYPES = {
 /* ---------- Pinterest ---------- */
 const pinMemo = new Map(); // widget id -> last pins, so a settings change redraws instantly
 
-Object.assign(WIDGET_TYPES, extraWidgets);
+Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets);
 
 WIDGET_TYPES.pinterest = {
   name: 'Pinterest',
@@ -821,7 +826,7 @@ function cityEditor(box, d, changed) {
           b.setAttribute('role', 'option');
           b.innerHTML = '<span class="wc-r-name"></span><span class="wc-r-sub"></span>';
           b.firstChild.textContent = name;
-          b.lastChild.textContent = `${tz.split('/')[0].replace(/_/g, ' ')} · ${now.toLocaleTimeString([], { timeZone: tz, hour: 'numeric', minute: '2-digit' })}`;
+          b.lastChild.textContent = `${tz.split('/')[0].replace(/_/g, ' ')} · ${fmtTime(now, { tz })}`;
           b.addEventListener('click', () => pickCity(tz));
           res.append(b);
         });
@@ -1229,6 +1234,24 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
 
   // Beside the widget (the side with more room) so changes stay visible while you make them.
+  // A popup that grows or shrinks after it opens (a connect panel filling in, a setting that adds rows,
+  // a fold-out) is placed again: moved up as far as the top of the screen so it fits, and only when it's
+  // taller than the screen does it scroll (its max-height is the screen's height).
+  const refit = (box, getW) => {
+    let last = 0;
+    const again = () => {
+      const w = getW();
+      if (box.hidden || !w) return;
+      tidyHints(box);
+      const h = box.offsetHeight;
+      if (h === last) return;
+      last = h;
+      placeMenu(w, null, box);
+    };
+    new ResizeObserver(again).observe(box);
+    addEventListener('resize', () => { last = 0; again(); });
+  };
+
   function placeMenu(w, at = null, box = menu) {
     const el = mounted.get(w.id);
     const mw = box.offsetWidth, mh = box.offsetHeight, gap = 12;
@@ -1317,6 +1340,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   picker.setAttribute('aria-label', 'Add apps to the folder');
   picker.hidden = true;
   document.body.append(picker);
+  refit(menu, () => menuFor);
+  refit(picker, () => pickFor);
   let pickFor = null;
   function closePicker() {
     if (picker.hidden) return;

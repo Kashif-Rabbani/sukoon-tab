@@ -4,6 +4,7 @@ import * as store from './store.js';
 import {
   engineInstalled, downloadEngine, loadModelBytes, putWallpaper, removeEngine, MODEL_SIZE_MB,
 } from './wallstore.js';
+import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1; // extension pages aren't cross-origin isolated, so no worker threads
@@ -23,6 +24,8 @@ let small = null;            // { w, h, data } photo pixels at preview size
 let threshold = 0.5, softness = 0.2;
 let brush = 'off';
 let settings = {};
+// Clock colour and fade, saved to the mode along with the wallpaper.
+let clockColor = 'default', clockCustom = '#ffb36b', palette = [];
 
 /* ---------------- setup ---------------- */
 
@@ -45,6 +48,11 @@ async function loadSettings() {
   settings = state?.settings || {};
   stage.style.setProperty('--clock-weight', settings.clockWeight ?? 400);
   stage.style.setProperty('--clock-scale', (settings.clockScale ?? 100) / 100);
+  clockColor = settings.clockColor || 'default';
+  clockCustom = settings.clockCustom || '#ffb36b';
+  $('#clockFade').value = settings.clockFade ?? 0;
+  paintRange($('#clockFade'));
+  syncOutputs();
   const now = new Date();
   let h = now.getHours();
   if (!settings.clock24) h = h % 12 || 12;
@@ -135,6 +143,8 @@ async function openPhoto(file) {
     $('#depth').value = Math.round((1 - threshold) * 100);
     $('#soft').value = 20;
     $('#clockTop').value = 14;
+    palette = pictureColors(img);
+    renderColors();
     for (const id of ['depth', 'soft', 'clockTop', 'brushSize']) { paintRange($('#' + id)); }
     syncOutputs();
     $('#editPanel').hidden = false;
@@ -377,10 +387,51 @@ function syncOutputs() {
   $('#brushOut').textContent = $('#brushSize').value + ' px';
   $('#clockTopOut').textContent = $('#clockTop').value + '%';
   stage.style.setProperty('--clock-top', $('#clockTop').value + '%');
+  const fade = +$('#clockFade').value;
+  $('#clockFadeOut').textContent = fade ? fade + '%' : 'Off';
+  stage.style.setProperty('--clock-fade', fade / 100);
+  stage.classList.toggle('clock-fade-off', !fade);
+  const fill = clockFillFor(clockColor, palette, clockCustom);
+  stage.classList.toggle('clock-tint', !!fill && clockColor !== 'dark');
+  stage.classList.toggle('clock-dark', clockColor === 'dark');
+  if (fill) stage.style.setProperty('--clock-fill', fill);
+  $('#clockColorOut').textContent = { default: 'Default', dark: 'Dark', custom: 'Your own' }[clockColor] || 'From the photo';
+}
+
+/** Default, Dark, five colours from the photo, and a colour picker as the sixth. */
+function renderColors() {
+  const row = $('#ccRow');
+  row.replaceChildren();
+  const mark = () => row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === clockColor)));
+  const pick = (id) => { clockColor = id; mark(); syncOutputs(); };
+  const opts = [
+    ...BASE_SWATCHES,
+    ...palette.map((c, i) => ({ id: 'w' + i, label: `From the photo (${c})`, bg: swatchBg(c) })),
+  ];
+  for (const o of opts) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'cc-swatch'; b.dataset.id = o.id; b.title = o.label;
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-label', o.label);
+    b.style.background = o.bg;
+    b.addEventListener('click', () => pick(o.id));
+    row.append(b);
+  }
+  const lab = document.createElement('label');
+  lab.className = 'cc-swatch cc-custom'; lab.dataset.id = 'custom'; lab.title = 'Pick your own colour';
+  lab.setAttribute('role', 'radio');
+  lab.style.setProperty('--cc', clockCustom);
+  const inp = Object.assign(document.createElement('input'), { type: 'color', value: clockCustom });
+  inp.setAttribute('aria-label', 'Pick your own colour');
+  inp.addEventListener('input', () => { clockCustom = inp.value; lab.style.setProperty('--cc', inp.value); pick('custom'); });
+  inp.addEventListener('click', () => { if (clockColor !== 'custom') pick('custom'); });
+  lab.append(inp);
+  row.append(lab);
+  mark();
 }
 $('#depth').addEventListener('input', () => { threshold = Math.min(0.97, Math.max(0.03, 1 - $('#depth').value / 100)); syncOutputs(); render(); });
 $('#soft').addEventListener('input', () => { softness = $('#soft').value / 100; syncOutputs(); render(); });
 $('#clockTop').addEventListener('input', syncOutputs);
+$('#clockFade').addEventListener('input', syncOutputs);
 $('#brushSize').addEventListener('input', syncOutputs);
 $('#showMask').addEventListener('change', render);
 for (const b of document.querySelectorAll('#brushSeg button')) {
@@ -494,12 +545,17 @@ $('#saveBtn').addEventListener('click', async () => {
       createdAt: Date.now(),
       bg: bgBlob, fg: fgBlob, thumb,
       clockTop: +$('#clockTop').value,
+      clockFade: +$('#clockFade').value, // brought back when you pick this wallpaper again
     });
     // Set it as the current wallpaper (read fresh so other changes aren't overwritten).
     const { state } = await store.get('state');
     const mode = state?.profiles?.find((p) => p.id === state.activeProfile);
     if (mode) {
       mode.wallpaper = id;            // wallpapers are per mode (Chill / Work)
+      // The clock's colour and fade belong to the mode too (see CLOCK_KEYS in app.js).
+      const look = { clockColor, clockCustom, clockFade: +$('#clockFade').value };
+      mode.clock = { ...mode.clock, ...look };
+      Object.assign(state.settings, look);
       await store.set({ state });
     }
     $('#savedMsg').hidden = false;

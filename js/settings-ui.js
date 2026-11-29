@@ -228,7 +228,70 @@ export function buildSettings(container, sections, ctx) {
     container.append(s);
   }
 
-  function refreshAll() { refreshers.forEach((fn) => fn()); }
+  function refreshAll() { refreshers.forEach((fn) => fn()); tidyHints(container); }
   refreshAll();
+  watchHints(container);
   return { refresh: refreshAll };
+}
+
+/* ---------- long hints become an ⓘ button ----------
+   A hint that would wrap to 3 lines or more is tucked behind a small ⓘ next to the title, and
+   shows in a popup on hover or keyboard focus. Shorter hints stay as they are. The tucked hint
+   stays laid out (invisible, out of the flow) so it can be measured again when the panel resizes. */
+const INFO = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="4.9" r=".95" fill="currentColor"/></svg>';
+let tip = null, tipFor = null;
+function showTip(btn) {
+  const hint = btn.closest('.s-label')?.querySelector(':scope > .s-hint');
+  if (!hint?.textContent) return;
+  const host = btn.closest('dialog, .w-menu') || document.body;
+  if (!tip) { tip = document.createElement('div'); tip.className = 's-tip'; tip.setAttribute('role', 'tooltip'); tip.id = 's-tip'; }
+  if (tip.parentNode !== host) host.append(tip);
+  tip.textContent = hint.textContent;
+  tipFor = btn;
+  btn.setAttribute('aria-describedby', 's-tip');
+  tip.classList.remove('show');
+  tip.style.left = tip.style.top = '0px';
+  tip.style.transform = 'none';
+  // Placed at 0,0 first: where it lands is the origin it's measured from (a parent with a
+  // transform or backdrop blur moves that origin off the screen's corner).
+  const b = btn.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  const o = { left: t.left, top: t.top };
+  let x = b.left + b.width / 2 - t.width / 2, y = b.top - t.height - 8;
+  if (y < 8) y = b.bottom + 8;
+  x = Math.max(8, Math.min(x, innerWidth - t.width - 8));
+  tip.style.left = (x - o.left) + 'px'; tip.style.top = (y - o.top) + 'px';
+  tip.style.transform = '';
+  requestAnimationFrame(() => tip.classList.add('show'));
+}
+function hideTip(btn) {
+  if (tipFor !== btn || !tip) return;
+  tip.classList.remove('show'); tipFor = null;
+}
+
+export function tidyHints(root) {
+  for (const hint of root.querySelectorAll('.s-label > .s-hint')) {
+    const label = hint.parentElement, title = label.querySelector(':scope > .s-title');
+    if (!title || hint.hidden || !hint.offsetParent) continue;
+    const lh = parseFloat(getComputedStyle(hint).lineHeight) || 16;
+    const long = hint.textContent.trim() && Math.round(hint.offsetHeight / lh) >= 3;
+    label.classList.toggle('s-tipped', !!long);
+    let btn = title.querySelector('.s-info');
+    if (long && !btn) {
+      btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 's-info'; btn.innerHTML = INFO;
+      btn.setAttribute('aria-label', 'More about this setting');
+      btn.addEventListener('mouseenter', () => showTip(btn));
+      btn.addEventListener('focus', () => showTip(btn));
+      btn.addEventListener('mouseleave', () => hideTip(btn));
+      btn.addEventListener('blur', () => hideTip(btn));
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); tipFor === btn ? hideTip(btn) : showTip(btn); });
+      title.append(btn);
+    }
+    if (btn) btn.hidden = !long;
+  }
+}
+/** Re-check the hints whenever the panel's size changes (sections opening, Advanced, window). */
+export function watchHints(root) {
+  let raf = 0;
+  new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => tidyHints(root)); }).observe(root);
 }

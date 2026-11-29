@@ -1,6 +1,13 @@
 // Pomodoro, quick capture, calendar, calendar agenda, and the day weather card.
 import { uiConfirm } from './ui-dialog.js';
+import * as store from './store.js';
+import { openNotes, listNotes, titleOf, snippetOf, when, NOTES_LOGO } from './notes.js';
 import { fetchForecast, searchCities, currentPosition, iconSvg, iconColor, skyOf, describe, kindOf } from './weather.js';
+import { fmtTime as fmtClock } from './timefmt.js';
+
+// Notes widgets redraw when notes change (here or in another tab).
+const notesWidgets = new Set();
+store.onChange?.((changes) => { if (changes.notes) for (const fn of [...notesWidgets]) fn(); });
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -296,6 +303,82 @@ export const extraWidgets = {
     },
   },
 
+  notes: {
+    name: 'Notes',
+    description: 'Your starred and latest notes from the Notes app. Click one to open it.',
+    icon: `<img src="${NOTES_LOGO}" alt="">`,
+    hideName: true, // it has its own heading with the Notes logo
+    theme: {}, // its own look ("Default"): warm paper
+    size: '2x2', // new ones start small
+    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    create: () => ({ show: 'all' }),
+    mount(body, w, api) {
+      const d = w.data;
+      const star = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M12 3.8l2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.8z"/></svg>';
+      body.innerHTML = `
+        <div class="nw">
+          <div class="nw-head">
+            <button type="button" class="nw-title">Notes</button>
+            <span class="nw-count"></span>
+            <button type="button" class="nw-new" aria-label="New note" title="New note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
+          </div>
+          <ul class="nw-list"></ul>
+          <div class="nw-empty" hidden></div>
+        </div>`;
+      const list = body.querySelector('.nw-list');
+      const empty = body.querySelector('.nw-empty');
+      body.querySelector('.nw-title').addEventListener('click', () => openNotes());
+      body.querySelector('.nw-new').addEventListener('click', () => openNotes(null, { create: true }));
+      let first = true;
+      async function draw() {
+        if (!body.isConnected && !first) { notesWidgets.delete(draw); return; }
+        const all = await listNotes();
+        const notes = d.show === 'starred' ? all.filter((n) => n.star) : all;
+        body.querySelector('.nw-count').textContent = all.length ? String(all.length) : '';
+        empty.hidden = notes.length > 0;
+        empty.textContent = d.show === 'starred' && all.length ? 'No starred notes yet. Star one in Notes.' : 'No notes yet. Press + to write one.';
+        list.replaceChildren(...notes.slice(0, 12).map((n, i) => {
+          const li = document.createElement('li');
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'nw-note' + (n.star ? ' starred' : '');
+          b.innerHTML = `<span class="nw-row"><b></b>${n.star ? `<i class="nw-star" aria-label="Starred">${star}</i>` : ''}<time></time></span><span class="nw-snip"></span>`;
+          b.querySelector('b').textContent = titleOf(n);
+          b.querySelector('time').textContent = when(n.at);
+          b.querySelector('.nw-snip').textContent = snippetOf(n) || '';
+          b.title = `Open “${titleOf(n)}”`;
+          b.addEventListener('click', () => openNotes(n.id));
+          if (first) b.style.animationDelay = `${i * 45}ms`;
+          li.append(b);
+          return li;
+        }));
+        list.classList.toggle('fan', first);
+        first = false;
+        requestAnimationFrame(trim);
+      }
+      // Only whole notes: hide any that would be cut off at the bottom.
+      function trim() {
+        const max = list.clientHeight + 1;
+        for (const li of list.children) { li.hidden = false; }
+        for (const li of list.children) { if (li.offsetTop + li.offsetHeight > max) li.hidden = true; }
+      }
+      new ResizeObserver(trim).observe(list);
+      body.querySelector('.nw').classList.toggle('no-snip', d.snippets === false);
+      body.querySelector('.nw').classList.toggle('no-time', d.times === false);
+      notesWidgets.add(draw);
+      draw();
+    },
+    chips: (w) => [
+      { label: 'Preview', title: 'A line of each note under its title', get: () => w.data.snippets !== false, set: (v) => { w.data.snippets = v; } },
+      { label: 'Time', title: 'When each note was last changed', get: () => w.data.times !== false, set: (v) => { w.data.times = v; } },
+    ],
+    settings: (w) => [
+      { label: 'Show', choice: [['all', 'Recent'], ['starred', 'Starred']], hint: 'Starred notes are always first', get: () => w.data.show || 'all', set: (v) => { w.data.show = v; } },
+      { note: 'Click a note to open it in Notes. Star notes there with ☆ (or ⌘D).' },
+      { actions: [{ label: 'New note', run: () => { openNotes(null, { create: true }); } }, { label: 'Open Notes', run: () => { openNotes(); } }] },
+    ],
+  },
+
   capture: {
     // (kept as "capture" so existing notes carry over)
     name: 'Sticky note',
@@ -345,7 +428,7 @@ export const extraWidgets = {
     icon: I.cal,
     hideName: true, // the month says what it is
     theme: {}, // its own look ("Default"): frosted grey glass
-    size: '4x4',
+    size: '2x2', // new ones start small
     sizes: ['2x2', '4x2', '4x4'],
     create: () => ({ marks: {}, view: 'week' }),
     mount(body, w, api) {
@@ -462,7 +545,7 @@ export const extraWidgets = {
     description: 'This week at a glance and the day’s events, from your calendar.',
     icon: I.agenda,
     theme: {}, // its own look ("Default"): warm paper
-    size: '4x4',
+    size: '2x2', // new ones start small
     sizes: ['2x2', '2x4', '4x2', '4x4'],
     create: () => ({}),
     mount(body, w, api) {
@@ -501,7 +584,7 @@ export const extraWidgets = {
       }
 
       const hue = (t) => [...t].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
-      const fmtTime = (x) => x.toLocaleTimeString(undefined, { hour: 'numeric', minute: x.getMinutes() ? '2-digit' : undefined });
+      const fmtTime = (x) => fmtClock(x, { minutes: 'auto' });
 
       function drawList() {
         list.innerHTML = '';
@@ -561,14 +644,28 @@ export const extraWidgets = {
       render(box, w, { done, close }) {
         const d = w.data;
         box.innerHTML = `
-          <ol class="wcn-steps">
-            <li>Open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a>.</li>
-            <li>Under <b>Settings for my calendars</b>, pick your calendar.</li>
-            <li>In <b>Integrate calendar</b>, copy the <b>Secret address in iCal format</b>.</li>
-            <li>Paste it below.</li>
+          <p class="cal-path" aria-label="Where to find it">
+            <span>Settings</span><i>›</i><span>Settings for my calendars</span><i>›</i><span>Your calendar</span><i>›</i><span>Integrate calendar</span>
+          </p>
+          <ol class="wcn-steps cal-steps">
+            <li><b>Open Google Calendar settings</b>
+              <a class="cal-open" href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Open settings ↗</a>
+              <small>On a computer. It opens in a new tab.</small></li>
+            <li><b>Click your calendar in the left bar</b>
+              <small>Scroll the left bar down to <em>Settings for my calendars</em> and click the calendar you want (it’s usually your name).</small></li>
+            <li><b>Scroll down to “Integrate calendar”</b>
+              <small>It’s near the bottom of that calendar’s page.</small></li>
+            <li><b>Copy “Secret address in iCal format”</b>
+              <small>Click the copy button next to it. Use the <em>secret</em> one, not the “Public address”.</small></li>
+            <li><b>Paste it here</b></li>
           </ol>
-          <input class="w-input wcn-input" type="url" placeholder="https://calendar.google.com/calendar/ical/…" aria-label="Calendar address">
-          <p class="wcn-hint">Outlook and Apple Calendar iCal links work too. The link stays on this computer.</p>
+          <input class="w-input wcn-input" type="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label="Calendar address">
+          <p class="wcn-hint">The link stays on this computer. Keep it private: anyone with it can see your events.</p>
+          <details class="cal-other">
+            <summary>Using Outlook or Apple Calendar?</summary>
+            <p><b>Outlook:</b> Settings › Calendar › Shared calendars › <em>Publish a calendar</em>. Pick your calendar and “Can view all details”, press Publish, then copy the <em>ICS</em> link.</p>
+            <p><b>Apple (iCloud):</b> in the Calendar app, click the share icon next to the calendar, turn on <em>Public Calendar</em> and copy the link.</p>
+          </details>
           <div class="wcn-actions">
             ${d.url ? '<button type="button" class="btn danger-ghost wcn-off">Disconnect</button>' : ''}
             <span></span>
@@ -725,7 +822,7 @@ export const extraWidgets = {
     icon: I.wx,
     theme: {}, // its own look ("Default"): a sky that follows the weather
     hideName: true,
-    size: '4x2',
+    size: '2x2', // new ones start small
     sizes: ['2x2', '4x2', '4x4'],
     create: () => ({ mode: 'today' }),
     mount(body, w, api) {
@@ -755,7 +852,7 @@ export const extraWidgets = {
       const hours = body.querySelector('.wx2-hours'), details = body.querySelector('.wx2-details'), days = body.querySelector('.wx2-days');
       const unit = () => (api.settings?.().weatherUnit === 'fahrenheit' ? 'fahrenheit' : 'celsius');
       const deg = (n) => (n == null ? '–' : `${Math.round(n)}°`);
-      const hourLabel = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric' }).replace(/\s?([AP]M)/i, (m, p) => p.toLowerCase());
+      const hourLabel = (iso) => fmtClock(new Date(iso), { minutes: false });
       async function place() {
         if (d.place) return d.place;
         const saved = api.settings?.().weatherLoc;
@@ -793,7 +890,7 @@ export const extraWidgets = {
               const nx = next[i + 1] && new Date(next[i + 1].time);
               for (const [t, label] of [[sunset, 'Sunset'], [sunrise, 'Sunrise']]) {
                 if (t && nx && t > at && t <= nx && hours.children.length < next.length) {
-                  hours.append(col(t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), SUNMARK[label], label, null, 'mark'));
+                  hours.append(col(fmtClock(t), SUNMARK[label], label, null, 'mark'));
                 }
               }
             });
