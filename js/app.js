@@ -48,8 +48,6 @@ const DEFAULT_SETTINGS = {
   weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
-  dateScale: 100,      // % of the default date size
-  dateWeight: 500,     // 300–800
   clockColor: 'default', // 'default' | 'dark' | 'w0'–'w4' (from the wallpaper) | 'custom'
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
@@ -65,11 +63,10 @@ const WATCH_SERVICES = [
 ];
 const watchKey = (id) => 'watch:' + id;
 
-const TYPE_KEYS = ['clockScale', 'clockWeight', 'dateScale', 'dateWeight', 'barScale'];
 
 // The clock always belongs to the mode, even without separate setups.
 // Kept on profile.clock (plus its position as `top`) and copied into settings for the active mode.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'dateScale', 'dateWeight', 'clockColor', 'clockCustom', 'clockFade'];
+const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 function stashClock(st = state) {
   const p = st?.profiles && activeOf(st);
@@ -171,8 +168,6 @@ function applyTypeStyle() {
   document.body.classList.toggle('no-date', st.showDate === false);
   root.setProperty('--clock-scale', st.clockScale / 100);
   root.setProperty('--clock-weight', st.clockWeight);
-  root.setProperty('--date-scale', st.dateScale / 100);
-  root.setProperty('--date-weight', st.dateWeight);
   root.setProperty('--wall-blur', st.wallBlur || 0);
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
@@ -1418,52 +1413,34 @@ const SETTINGS = [
     icon: ICON.clock,
     summary: () => (state.settings.clockMini ? 'Small, in the top bar' : `At ${currentClockTop()}% · ${state.settings.clockScale}% size`) + ` · ${state.settings.clock24 ? '24' : '12'}-hour`,
     items: [
-      // Everyday: where it sits, how big, 12/24-hour
+      // Everyday: Position, Size, 24-hour time. Advanced adds Weight, Fade, Colour and the rest.
       {
-        type: 'slider', label: 'Clock position', hint: 'Each wallpaper remembers its own', min: 2, max: 40, step: 0.5, format: pct,
+        type: 'slider', label: 'Position', hint: 'Each wallpaper remembers its own', min: 2, max: 40, step: 0.5, format: pct,
         get: currentClockTop, set: setClockTop, when: () => !state.settings.clockMini,
       },
-      { ...typeSlider('clockScale', 'Clock size', 50, 150, 1, pct), when: () => !state.settings.clockMini },
+      { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), when: () => !state.settings.clockMini },
+      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), advanced: true },
       {
-        type: 'toggle', key: 'clock24', label: '24-hour time',
-        hint: () => (state.settings.clock24 ? 'Clock, widgets and weather show 15:45' : 'Off: 12-hour, like 3:45 pm, everywhere'),
-        onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
-      },
-      // Advanced: its look
-      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); }, when: () => !state.settings.clockMini },
-      {
-        type: 'slider', label: 'Clock fade', hint: 'Fades the clock out toward its bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
+        type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
         get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
         when: () => !state.settings.clockMini,
       },
+      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); }, when: () => !state.settings.clockMini },
       {
-        type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the clock',
+        type: 'toggle', key: 'clock24', label: '24-hour time',
+        hint: () => (state.settings.clock24 ? 'Like 15:45, here and in widgets and weather' : 'Off: 12-hour, like 3:45 pm, everywhere'),
+        onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
+      },
+      {
+        type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
       {
-        type: 'toggle', key: 'clockMini', label: 'Small clock at the top', advanced: true,
-        hint: 'Sits in the top bar, in line with the mode switch',
+        type: 'toggle', key: 'clockMini', label: 'Small, in the top bar', advanced: true,
+        hint: 'In line with the mode switch',
         onChange: () => applyTypeStyle(),
       },
-      {
-        type: 'group', advanced: true,
-        label: 'Weight & date style',
-        items: [
-          typeSlider('clockWeight', 'Clock weight', 200, 700, 1),
-          typeSlider('dateScale', 'Date size', 70, 170, 1, pct),
-          typeSlider('dateWeight', 'Date weight', 300, 800, 1),
-          {
-            type: 'buttons',
-            buttons: [{
-              label: 'Reset style',
-              onClick: () => {
-                for (const k of ['clockScale', 'clockWeight', 'dateScale', 'dateWeight']) state.settings[k] = DEFAULT_SETTINGS[k];
-                applyTypeStyle(); save(); settingsUI.refresh();
-              },
-            }],
-          },
-        ],
-      },
+      { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
     ],
   },
   {
@@ -1664,6 +1641,21 @@ function setClockTop(v) {
   const p = profile();
   p.clock = { ...p.clock, top: v };
   save();
+}
+
+/** Settings → Clock → Reset: everything in the section back to how it starts, for this mode.
+    Position and fade go back to what the current wallpaper comes with. */
+async function resetClock() {
+  if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
+  const st = state.settings, p = profile();
+  for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24']) st[k] = DEFAULT_SETTINGS[k];
+  delete st.showDate;
+  st.clockFade = BUILTINS[p.wallpaper]?.clockFade ?? currentWallRec?.clockFade ?? 0;
+  if (p.clock) delete p.clock.top;
+  stashClock();
+  setClock24(st.clock24); lastMinute = '';
+  applyTypeStyle(); applyClockTop();
+  save(); widgets.reset(); settingsUI.refresh();
 }
 
 async function exportBackup() {
@@ -1876,7 +1868,7 @@ function renderClockColors(el) {
     ...BASE_SWATCHES,
     ...wallPalette.map((c, i) => ({ id: 'w' + i, label: `From the wallpaper (${c})`, bg: swatchBg(c) })),
   ];
-  el.innerHTML = '<div class="s-label"><div class="s-title">Clock colour</div><div class="s-hint">Five picked from your wallpaper, or choose your own</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>';
+  el.innerHTML = '<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">Five picked from your wallpaper, or choose your own</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>';
   const row = el.querySelector('.cc-row');
   const pick = (id) => { st.clockColor = id; applyClockColor(); save(); row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === id))); };
   for (const o of opts) {

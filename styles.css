@@ -63,8 +63,8 @@ body.night .night-shade { opacity: 1; }
 }
 @keyframes rise { from { transform: translateY(9vh); opacity: 0; } to { transform: none; opacity: 1; } }
 .date {
-  font-weight: var(--date-weight, 500);
-  font-size: calc(max(15px, var(--wall-h, 100vh) * .021) * var(--date-scale, 1)); /* follows the wallpaper, like the clock */
+  font-weight: 500;
+  font-size: max(15px, var(--wall-h, 100vh) * .021); /* follows the wallpaper, like the clock */
   letter-spacing: .01em;
   color: rgba(255,255,255,.92);
   text-shadow: 0 1px 12px rgba(0,0,0,.35);
