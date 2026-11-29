@@ -1363,6 +1363,7 @@ const sdlg = $('#settingsDialog');
 const ICON = {
   widgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>',
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>',
   bar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="14" width="18" height="6" rx="2.5"/><rect x="5" y="4" width="5" height="5" rx="1.5"/><rect x="14" y="4" width="5" height="5" rx="1.5"/></svg>',
   watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8" stroke-linecap="round"/></svg>',
@@ -1379,9 +1380,9 @@ const typeSlider = (key, label, min, max, step, format) => ({
 const SETTINGS = [
   {
     id: 'wallpaper',
-    title: 'Wallpaper & clock',
+    title: 'Wallpaper',
     icon: ICON.wallpaper,
-    summary: () => `${modesOn() ? profile().name + ': ' : ''}${currentWallRec?.name || BUILTINS[profile().wallpaper]?.name || 'Mountains'} · clock at ${currentClockTop()}%`,
+    summary: () => `${modesOn() ? profile().name + ': ' : ''}${currentWallRec?.name || BUILTINS[profile().wallpaper]?.name || 'Mountains'}${state.settings.wallBlur ? ' · blurred' : ''}`,
     items: [
       {
         type: 'custom',
@@ -1403,33 +1404,46 @@ const SETTINGS = [
         },
         refresh: () => renderEngineRow(),
       },
-      {
-        type: 'toggle', key: 'clockMini', label: 'Small clock at the top', advanced: true,
-        hint: 'Sits in the top bar, in line with the mode switch',
-        onChange: () => applyTypeStyle(),
-      },
       { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
-      { type: 'slider', label: 'Clock position', min: 2, max: 40, step: 0.5, format: pct, get: currentClockTop, set: setClockTop, when: () => !state.settings.clockMini },
+    ],
+  },
+  {
+    id: 'clock',
+    title: 'Clock',
+    icon: ICON.clock,
+    summary: () => (state.settings.clockMini ? 'Small, in the top bar' : `At ${currentClockTop()}% · ${state.settings.clockScale}% size`) + ` · ${state.settings.clock24 ? '24' : '12'}-hour`,
+    items: [
+      // Everyday: where it sits, how big, 12/24-hour
+      {
+        type: 'slider', label: 'Clock position', hint: 'Each wallpaper remembers its own', min: 2, max: 40, step: 0.5, format: pct,
+        get: currentClockTop, set: setClockTop, when: () => !state.settings.clockMini,
+      },
+      { ...typeSlider('clockScale', 'Clock size', 50, 150, 1, pct), when: () => !state.settings.clockMini },
       {
         type: 'toggle', key: 'clock24', label: '24-hour time',
         hint: () => (state.settings.clock24 ? 'Clock, widgets and weather show 15:45' : 'Off: 12-hour, like 3:45 pm, everywhere'),
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
       },
+      // Advanced: its look
+      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); }, when: () => !state.settings.clockMini },
       {
         type: 'slider', label: 'Clock fade', hint: 'Fades the clock out toward its bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
         get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
         when: () => !state.settings.clockMini,
       },
-      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); }, when: () => !state.settings.clockMini },
       {
         type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the clock',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
       {
+        type: 'toggle', key: 'clockMini', label: 'Small clock at the top', advanced: true,
+        hint: 'Sits in the top bar, in line with the mode switch',
+        onChange: () => applyTypeStyle(),
+      },
+      {
         type: 'group', advanced: true,
-        label: 'Clock & date style',
+        label: 'Weight & date style',
         items: [
-          typeSlider('clockScale', 'Clock size', 50, 150, 1, pct),
           typeSlider('clockWeight', 'Clock weight', 200, 700, 1),
           typeSlider('dateScale', 'Date size', 70, 170, 1, pct),
           typeSlider('dateWeight', 'Date weight', 300, 800, 1),

@@ -37,7 +37,7 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
 }
 .wall { opacity: 0; transition: opacity .9s ease, filter .3s ease, transform .3s ease; }
-/* Wallpaper blur (Settings → Wallpaper & clock). The picture and its cut-out blur together, and
+/* Wallpaper blur (Settings → Wallpaper). The picture and its cut-out blur together, and
    grow a little so the soft edges a blur leaves stay off screen. */
 .wall { filter: blur(calc(var(--wall-blur, 0) * 1px)); transform: scale(calc(1 + var(--wall-blur, 0) * .006)); }
 .wall.ready { opacity: 1; }
@@ -778,6 +778,9 @@ dialog.settings label.adv-mini { display: inline-flex; align-items: center; gap:
 .sp-close:hover { background: rgba(255,255,255,.14); color: #fff; }
 .sp-body {
   flex: 1; overflow-y: auto; overscroll-behavior: contain;
+  /* Room for the scrollbar is always kept, so the panel's contents don't shift or resize when a
+     section opens and the scrollbar appears (with scrollbars that take up space, e.g. a mouse). */
+  scrollbar-gutter: stable;
   padding: 2px 12px 16px;
   scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent;
 }
@@ -1496,6 +1499,7 @@ dialog.settings .s-custom:has(.s-select) { display: flex !important; align-items
 .w-menu {
   width: 312px; padding: 0 16px 14px; border-radius: 18px;
   max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent;
+  scrollbar-gutter: stable; /* same as Settings: no shift when the scrollbar appears */
 }
 .w-menu-head {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px;
@@ -2638,7 +2642,7 @@ body.wall-light-bottom .continue-label { transition: color .5s ease, opacity .3s
 /* ---------- built-in wallpapers cut out with a mask (the hills in front of the clock) ---------- */
 .wall-fg { -webkit-mask-size: cover; mask-size: cover; -webkit-mask-position: 50% 42%; mask-position: 50% 42%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
 
-/* ---------- clock colour (Settings → Wallpaper & clock) ---------- */
+/* ---------- clock colour (Settings → Clock) ---------- */
 /* A chosen colour wins over the automatic dark text for light wallpapers. The clock runs from a
    lighter shade at the top through the colour to a deeper shade at the bottom, with a soft glow
    of the same colour, so it shines instead of looking flat. The date takes a light tint of it. */
@@ -2680,7 +2684,7 @@ body.clock-tint.clock-mini .clock { color: var(--clock-fill); }
 }
 .cc-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; border-radius: 50%; }
 
-/* Fade at the bottom (Settings → Wallpaper & clock): the digits melt into the scene instead of
+/* Fade at the bottom (Settings → Clock): the digits melt into the scene instead of
    meeting the hills with a hard line. The digits' ink runs from .24em to 1.05em of the box
    (Oswald, line-height 1, .1em top padding); the fade never reaches fully clear before the
    digits end, so they are never cut, only faded. */

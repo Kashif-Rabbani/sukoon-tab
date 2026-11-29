@@ -96,8 +96,9 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 - **Edit an app:** right-click it to rename, change its icon, move it to another mode or remove it. Drag to reorder.
 - **Switch modes:** use the Chill / Work pills in the top-left corner.
 - **Add a widget:** press **+**, open the Widgets tab and pick one. Right-click a widget, or use its gear, for its settings.
-- **Change the wallpaper or clock:** open **Settings → Wallpaper & clock**. Turn on **Advanced settings** for clock colour, fade, wallpaper blur and more.
-- **Make your own 3D wallpaper:** **Settings → Wallpaper & clock → 3D Wallpaper Engine → Download**, then **Open**.
+- **Change the wallpaper:** open **Settings → Wallpaper**.
+- **Change the clock:** open **Settings → Clock** for its position, size and 12/24-hour time. Turn on **Advanced settings** for colour, fade, weight and more.
+- **Make your own 3D wallpaper:** **Settings → Wallpaper → 3D Wallpaper Engine → Download**, then **Open**.
 
 ### Keyboard shortcuts
 
