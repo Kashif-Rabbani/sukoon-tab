@@ -64,7 +64,7 @@ body.night .night-shade { opacity: 1; }
 @keyframes rise { from { transform: translateY(9vh); opacity: 0; } to { transform: none; opacity: 1; } }
 .date {
   font-weight: 500;
-  font-size: max(15px, var(--wall-h, 100vh) * .021); /* follows the wallpaper, like the clock */
+  font-size: calc(max(15px, var(--wall-h, 100vh) * .021) * var(--clock-scale, 1)); /* follows the wallpaper and Clock → Size */
   letter-spacing: .01em;
   color: rgba(255,255,255,.92);
   text-shadow: 0 1px 12px rgba(0,0,0,.35);
@@ -73,8 +73,9 @@ body.night .night-shade { opacity: 1; }
 .clock {
   font-family: Oswald, 'Bebas Neue', Impact, sans-serif;
   font-weight: var(--clock-weight, 400);
-  /* 37% of the wallpaper's height on screen (set by applyClockTop), so it covers the same part of the scene everywhere */
-  font-size: calc(max(150px, var(--wall-h, 100vh) * .37) * var(--clock-scale, 1));
+  /* 35% of the wallpaper's height on screen (set by applyClockTop), so it covers the same part of the scene
+     everywhere. That's Size 100%: a little smaller than it used to be (37%). */
+  font-size: calc(max(150px, var(--wall-h, 100vh) * .35) * var(--clock-scale, 1));
   line-height: 1;
   /* Generous padding so the gradient-filled glyphs are never clipped,
      cancelled out by negative margins so the digits stay in place. */
