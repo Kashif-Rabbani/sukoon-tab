@@ -856,7 +856,7 @@ export const extraWidgets = {
       async function place() {
         if (d.place) return d.place;
         const saved = api.settings?.().weatherLoc;
-        if (saved) return saved;
+        if (saved && !saved.auto) return saved; // a city picked in Settings → Weather
         const pos = await currentPosition();
         return { ...pos, name: 'My location' };
       }
@@ -867,7 +867,7 @@ export const extraWidgets = {
         const sky = skyOf(fx.code, fx.isDay);
         card?.setAttribute('data-sky', sky);
         body.querySelector('.wx2-name').textContent = name || 'Weather';
-        body.querySelector('.wx2-place svg').style.display = d.place || api.settings?.().weatherLoc ? 'none' : '';
+        body.querySelector('.wx2-place svg').style.display = d.place || (api.settings?.().weatherLoc && !api.settings().weatherLoc.auto) ? 'none' : '';
         body.querySelector('.wx2-temp').textContent = deg(fx.temp);
         body.querySelector('.wx2-icon').innerHTML = iconColor(fx.code, fx.isDay);
         body.querySelector('.wx2-cond').textContent = describe(fx.code);

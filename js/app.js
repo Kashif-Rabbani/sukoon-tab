@@ -43,9 +43,9 @@ const DEFAULT_SETTINGS = {
   watchHotstar: true,      // Keep watching: JioHotstar
   modesOn: true,           // false = one mode: no Chill/Work switcher
   splitModes: false,       // "Separate setups": Chill and Work keep their own settings
-  weatherOn: true,
+  weatherOn: false,        // off until you turn it on (it needs a location)
   weatherUnit: 'celsius',  // 'celsius' | 'fahrenheit'
-  weatherLoc: null,        // null = use my location, else { name, lat, lon }
+  weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
   dateScale: 100,      // % of the default date size
@@ -94,6 +94,11 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
 function normalize(st) {
   st = migrate(st);
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
+  // "No location" used to mean "my location": keep that for anyone who already had weather on.
+  if (!st.wxLocSet) {
+    if (st.settings.weatherOn && !st.settings.weatherLoc) st.settings.weatherLoc = { auto: true };
+    st.wxLocSet = true;
+  }
   // Notes sits in every mode once by default; after that, removing it is respected.
   for (const p of st.profiles) {
     p.apps = p.apps || [];
@@ -217,7 +222,7 @@ function freshState() {
       wallpaper: m.id === 'chill' ? 'dusk' : 'builtin',
       ...(m.id === 'chill' ? { clock: { clockFade: 30 } } : {}), // Dusk looks best with the clock fading into the hills
     })),
-    prairieDefault: true, duskDefault: true,
+    prairieDefault: true, duskDefault: true, wxLocSet: true,
   };
 }
 
@@ -1594,10 +1599,10 @@ const SETTINGS = [
     title: 'Weather',
     icon: ICON.weather,
     summary: () => (state.settings.weatherOn
-      ? `${state.settings.weatherUnit === 'fahrenheit' ? '°F' : '°C'} · ${state.settings.weatherLoc?.name || 'Current location'}`
+      ? `${state.settings.weatherUnit === 'fahrenheit' ? '°F' : '°C'} · ${locName() || 'No location set'}`
       : 'Off'),
     items: [
-      { type: 'toggle', key: 'weatherOn', label: 'Show weather', hint: 'Next to the date', onChange: () => refreshWeather(true) },
+      { type: 'toggle', key: 'weatherOn', label: 'Show weather', hint: () => (state.settings.weatherOn && !state.settings.weatherLoc ? 'Choose a location below to see it' : 'Next to the date'), onChange: () => { refreshWeather(true); settingsUI.refresh(); } },
       {
         type: 'segment', key: 'weatherUnit', label: 'Units',
         options: [{ value: 'celsius', label: '°C' }, { value: 'fahrenheit', label: '°F' }],
@@ -2115,7 +2120,8 @@ let wxBusy = false;
 
 async function weatherCoords() {
   const loc = state.settings.weatherLoc;
-  if (loc) return { lat: loc.lat, lon: loc.lon, name: loc.name };
+  if (!loc) return null;                  // no location chosen yet: nothing to show, nothing asked
+  if (!loc.auto) return { lat: loc.lat, lon: loc.lon, name: loc.name };
   try {
     const pos = await currentPosition();
     await store.set({ 'wx:coords': pos });
@@ -2138,7 +2144,8 @@ function paintWeather(w) {
 async function refreshWeather(force = false) {
   if (!state.settings.weatherOn) { wxEl.hidden = true; fitTopbar(); return; }
   const unit = state.settings.weatherUnit;
-  const locKey = state.settings.weatherLoc ? `${state.settings.weatherLoc.lat},${state.settings.weatherLoc.lon}` : 'auto';
+  const loc = state.settings.weatherLoc;
+  const locKey = !loc ? 'none' : loc.auto ? 'auto' : `${loc.lat},${loc.lon}`;
   const cached = (await store.get(WX_KEY))[WX_KEY];
   const fits = cached && cached.unit === unit && cached.locKey === locKey;
   if (fits) paintWeather(cached);          // show the last reading straight away
@@ -2172,17 +2179,34 @@ function renderLocationRow(el) {
       <button type="button" class="btn sm ghost" id="citySearchBtn">Search</button>
     </div>
     <div class="city-results" id="cityResults"></div>`;
-  el.querySelector('#useMyLoc').addEventListener('click', () => {
-    state.settings.weatherLoc = null;
-    save(); settingsUI.refresh(); refreshWeather(true);
+  el.querySelector('#useMyLoc').addEventListener('click', async () => {
+    const btn = el.querySelector('#useMyLoc');
+    btn.disabled = true; btn.textContent = 'Finding you…';
+    try {
+      const pos = await currentPosition();   // the browser asks for permission here
+      await store.set({ 'wx:coords': pos });
+      state.settings.weatherLoc = { auto: true };
+      save(); refreshWeather(true);
+    } catch {
+      $('#locLabel').textContent = 'Couldn’t get your location. Allow it for this page, or search a city.';
+      btn.disabled = false; btn.textContent = 'Use my location';
+      return;
+    }
+    settingsUI.refresh();
   });
   el.querySelector('#citySearchBtn').addEventListener('click', runCitySearch);
   el.querySelector('#citySearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runCitySearch(); } });
 }
+const locName = () => { const l = state.settings.weatherLoc; return !l ? '' : l.auto ? 'My location' : l.name; };
 function refreshLocationRow() {
-  const loc = state.settings.weatherLoc;
-  $('#locLabel').textContent = loc ? `${loc.name}${loc.detail ? ', ' + loc.detail : ''}` : 'Current location';
-  $('#useMyLoc').hidden = !loc;
+  const loc = state.settings.weatherLoc, btn = $('#useMyLoc');
+  $('#locLabel').textContent = !loc ? 'Not set: use your location or search a city'
+    : loc.auto ? 'Your current location' : `${loc.name}${loc.detail ? ', ' + loc.detail : ''}`;
+  // Always there; shows when it's the one in use.
+  const on = !!loc?.auto;
+  btn.disabled = on;
+  btn.textContent = on ? 'Using my location' : 'Use my location';
+  btn.setAttribute('aria-pressed', String(on));
 }
 async function runCitySearch() {
   const q = $('#citySearch').value.trim();

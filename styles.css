@@ -78,8 +78,10 @@ body.night .night-shade { opacity: 1; }
   line-height: 1;
   /* Generous padding so the gradient-filled glyphs are never clipped,
      cancelled out by negative margins so the digits stay in place. */
-  padding: .1em .06em .3em;
+  padding: .1em max(.06em, 72px) .3em;
   margin: -.17em 0 -.3em;
+  /* (the wide sides leave room for the shadow and glow: with the fade on, the clock is masked,
+     and anything past its box would be cut off in a straight line, showing as a faint box) */
   letter-spacing: -.01em;
   font-variant-numeric: tabular-nums;
   background: linear-gradient(to bottom, #ffffff 0%, rgba(236, 252, 252, .96) 38%, rgba(214, 242, 243, .92) 75%, rgba(196, 234, 236, .85) 100%);
@@ -2689,8 +2691,8 @@ body.clock-tint.clock-mini .clock { color: var(--clock-fill); }
    (Oswald, line-height 1, .1em top padding); the fade never reaches fully clear before the
    digits end, so they are never cut, only faded. */
 body:not(.clock-mini) .clock {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em, rgba(0,0,0,.12) 1.12em, #000 1.12em);
-  mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em, rgba(0,0,0,.12) 1.12em, #000 1.12em);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em);
+  mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em);
 }
 body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-image: none; }
 

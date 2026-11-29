@@ -54,7 +54,7 @@ h1 { margin: 0; font-size: 19px; font-weight: 650; }
 .stage-clock {
   font-family: Oswald, sans-serif; font-weight: var(--clock-weight, 400);
   font-size: calc(37cqh * var(--pic-k, 1) * var(--clock-scale, 1));
-  line-height: 1; padding: .1em .06em .3em; margin: -.17em 0 -.3em;
+  line-height: 1; padding: .1em max(.06em, 4cqh) .3em; margin: -.17em 0 -.3em; /* wide sides: room for the shadow under the fade mask */
   background: linear-gradient(to bottom, #fff 0%, rgba(236,252,252,.96) 38%, rgba(214,242,243,.92) 75%, rgba(196,234,236,.85) 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 6px 30px rgba(0,20,24,.25));
@@ -138,8 +138,8 @@ body.overlay .top { padding-top: 18px; }
 }
 .stage.clock-dark .stage-date { color: rgba(17,20,22,.86); text-shadow: 0 1px 10px rgba(255,255,255,.35); }
 .stage:not(.clock-fade-off) .stage-clock {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em, rgba(0,0,0,.12) 1.12em, #000 1.12em);
-  mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em, rgba(0,0,0,.12) 1.12em, #000 1.12em);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em);
+  mask-image: linear-gradient(to bottom, #000 calc(1.06em - var(--clock-fade, 0) * .82em), rgba(0,0,0,.12) 1.06em);
 }
 .cc-row { display: flex; flex-wrap: wrap; gap: 9px; }
 .cc-swatch {
