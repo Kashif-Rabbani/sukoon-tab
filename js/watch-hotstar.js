@@ -16,7 +16,7 @@
   const MAX_CARDS = 400;
   const GENERIC = /^(jio)?hotstar\b/i;
   let cards = {};
-  const loaded = chrome.storage.local.get(CARDS_KEY).then((r) => { cards = r[CARDS_KEY] || {}; }).catch(() => {});
+  const loaded = W.alive() ? chrome.storage.local.get(CARDS_KEY).then((r) => { cards = r[CARDS_KEY] || {}; }).catch(() => {}) : Promise.resolve();
 
   // /in/shows/<show>/<showId>/<episode>/<episodeId>/watch
   // /in/shows/<show>/<showId>/watch?fallbackEpisodeId=<episodeId>
@@ -73,7 +73,7 @@
     saveTimer = setTimeout(() => {
       const keys = Object.keys(cards);
       if (keys.length > MAX_CARDS) keys.sort((a, b) => (cards[a].at || 0) - (cards[b].at || 0)).slice(0, keys.length - MAX_CARDS).forEach((k) => delete cards[k]);
-      chrome.storage.local.set({ [CARDS_KEY]: cards }).catch(() => {});
+      W.put({ [CARDS_KEY]: cards });
     }, 1000);
   }
   loaded.then(() => { learn(); setInterval(learn, 4000); });

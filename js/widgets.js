@@ -19,6 +19,7 @@ import { uiConfirm } from './ui-dialog.js';
 import * as P from './pinterest.js';
 import { extraWidgets } from './widgets-more.js';
 import { teamWidgets } from './team-widgets.js';
+import { googleWidgets } from './google-widget.js';
 import { fmtTime, use24 } from './timefmt.js';
 import { tidyHints } from './settings-ui.js';
 
@@ -141,7 +142,7 @@ export const WIDGET_TYPES = {
         clearTimeout(li.settle);
         li.settle = setTimeout(() => {
           if (it.done && removeDone()) { d.items = items().filter((x) => x !== it); commit(); } else draw();
-        }, it.done ? 650 : 0);
+        }, it.done ? 320 : 0); // a moment to see the tick, then it sinks
       }
 
       function draw() {
@@ -158,18 +159,23 @@ export const WIDGET_TYPES = {
           const text = li.querySelector('.todo-text');
           text.textContent = it.text;
           text.title = it.text + ' · Double-click to edit';
-          // One click finishes it; a double-click edits it instead.
-          let clickTimer;
+          // One click ticks it straight away. A double-click on the text edits it instead
+          // (and takes back the tick its first click made).
           li.addEventListener('click', (e) => {
             if (e.target.closest('button, input')) return;
-            clearTimeout(clickTimer);
             if (e.detail > 1) return;
-            clickTimer = setTimeout(() => toggle(li, it), 220);
+            toggle(li, it);
           });
           li.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && e.target === li) { e.preventDefault(); toggle(li, it); } });
           li.querySelector('.todo-star').addEventListener('click', () => { it.star = !it.star; commit(); });
           li.querySelector('.todo-del').addEventListener('click', () => { d.items = items().filter((x) => x !== it); commit(); });
-          text.addEventListener('dblclick', () => { clearTimeout(clickTimer); edit(li, it); });
+          text.addEventListener('dblclick', () => {
+            clearTimeout(li.settle);
+            it.done = !it.done; // undo the first click's tick
+            api.save();
+            li.classList.toggle('done', it.done);
+            edit(li, it);
+          });
           // drag to reorder
           li.addEventListener('dragstart', (e) => { dragId = it.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.text); li.classList.add('dragging'); });
           li.addEventListener('dragend', () => { dragId = null; draw(); });
@@ -401,7 +407,10 @@ export const WIDGET_TYPES = {
   },
 
   /* ---------- app folder ---------- */
-  // Grows on its own: 2×2 holds 4 apps, then 2×4, 4×4, 6×4. No Size setting.
+  // Two layouts (Settings → Layout):
+  //   Expanded: grows on its own: 2×2 holds 4 apps, then 4×2, 4×4.
+  //   Compact:  always 2×2. Three apps and a "More" tile that opens the whole folder in a popup
+  //             (with Add there). With three apps or fewer, the last tile is Add instead.
   folder: {
     name: 'App folder',
     description: 'Shortcuts to your apps, grouped in a folder. They stay on the bar too.',
@@ -421,26 +430,22 @@ export const WIDGET_TYPES = {
       const mine = () => (d.ids || []).filter((id) => all().some((a) => a.id === id));
       const appIcon = (app) => { const img = document.createElement('img'); img.alt = ''; img.draggable = false; img.dataset.appIcon = app.id; img.src = api.apps.icon(app); return img; };
       const changed = () => { api.save(); api.apps.changed(); draw(); };
+      const compact = () => !!d.compact;
       let dragId = null;
 
       function put(id) {
         if (!id || mine().includes(id) || !all().some((a) => a.id === id)) return;
         d.ids = d.ids || [];
         const before = w.size;
-        if (!api.fitFolder?.(mine().length + 1)) return; // grows if needed; refuses when there's no room
+        if (!compact() && !api.fitFolder?.(mine().length + 1)) return; // grows if needed; refuses when there's no room
         d.ids.push(id);
         api.save();
         api.apps.changed();
         if (w.size !== before) api.refresh?.(); // rebuild so the widget's size class updates
         else draw();
       }
-      function draw() {
-        grid.innerHTML = '';
-        const n = mine().length;
-        const cap = api.folderCap?.(w.size) ?? 4;
-        const full = n >= cap;
-        grid.className = `fd-grid icon-${d.size || 'm'}` + (d.hideNames ? ' no-names' : '');
-        for (const id of mine()) {
+      // One app tile: icon, name, an × to take it out, and drag to reorder.
+      function tile(id, list = grid) {
           const app = all().find((a) => a.id === id);
           const a = document.createElement('a');
           a.className = 'fd-app';
@@ -475,23 +480,114 @@ export const WIDGET_TYPES = {
             ids.splice(ids.indexOf(id) + (a.classList.contains('drop-after') ? 1 : 0), 0, dragId);
             d.ids = ids;
             api.save();
+            if (list !== grid) { draw(); pop?.redraw(); }
           });
-          grid.append(a);
+          return a;
+      }
+      const addTile = (onClick) => {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'fd-app fd-add';
+        add.setAttribute('aria-label', 'Add apps');
+        add.innerHTML = '<span class="fd-plus" aria-hidden="true">+</span><span class="fd-name">Add</span>';
+        add.addEventListener('click', onClick);
+        return add;
+      };
+      let pop = null; // the open "More" popup, if any
+
+      function draw() {
+        grid.innerHTML = '';
+        const ids = mine(), n = ids.length;
+        grid.className = `fd-grid icon-${d.size || 'm'}` + (d.hideNames ? ' no-names' : '');
+        if (compact()) {
+          // Three apps, then More (the rest are in the popup) or Add when there's room.
+          const more = n > 3;
+          for (const id of ids.slice(0, more ? 3 : n)) grid.append(tile(id));
+          if (more) grid.append(moreTile(ids.slice(3)));
+          else grid.append(addTile(() => api.openPicker?.()));
+          grid.style.setProperty('--cols', '2');
+          grid.style.setProperty('--rows', '2');
+        } else {
+          for (const id of ids) grid.append(tile(id));
+          // + while there's a free slot. When full, Add app is on right-click.
+          if (n < (api.folderCap?.(w.size) ?? 4)) grid.append(addTile(() => api.openPicker?.()));
+          grid.style.setProperty('--cols', String(api.folderCols?.(w.size) ?? 2));
+          grid.style.setProperty('--rows', String(api.folderRows?.(w.size) ?? 2));
         }
-        // + while there's a free slot (or while picking). When full, Add app is on right-click.
-        if (!full) {
-          const add = document.createElement('button');
-          add.type = 'button';
-          add.className = 'fd-app fd-add';
-          add.setAttribute('aria-label', 'Add apps');
-          add.innerHTML = '<span class="fd-plus" aria-hidden="true">+</span><span class="fd-name">Add</span>';
-          add.addEventListener('click', () => api.openPicker?.());
-          grid.append(add);
-        }
-        grid.style.setProperty('--cols', String(api.folderCols?.(w.size) ?? 2));
-        grid.style.setProperty('--rows', String(api.folderRows?.(w.size) ?? 2));
         api.setCount(n ? `${n} app${n === 1 ? '' : 's'}` : '');
       }
+      // "More": a tiny preview of the next apps; opens the whole folder.
+      function moreTile(rest) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'fd-app fd-more';
+        b.setAttribute('aria-label', `Show all ${mine().length} apps`);
+        b.setAttribute('aria-haspopup', 'dialog');
+        b.innerHTML = '<span class="fd-mini" aria-hidden="true"></span><span class="fd-name"></span>';
+        b.querySelector('.fd-name').textContent = `+${rest.length} more`;
+        const mini = b.querySelector('.fd-mini');
+        for (const id of rest.slice(0, 4)) { const app = all().find((a) => a.id === id); if (app) mini.append(appIcon(app)); }
+        b.addEventListener('click', () => openPop());
+        return b;
+      }
+
+      // The whole folder in a popup that grows out of the widget, in the widget's own look.
+      function openPop() {
+        const cardEl = card();
+        if (!cardEl || pop) return;
+        const el = document.createElement('div');
+        el.className = 'fd-pop ' + [...cardEl.classList].filter((c) => c.startsWith('bg-') || c === 'theme-own').join(' ');
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-label', d.title || 'App folder');
+        el.innerHTML = '<div class="fd-pop-head"><span class="fd-pop-title"></span><span class="fd-pop-count"></span></div><div class="fd-grid fd-pop-grid"></div>';
+        el.querySelector('.fd-pop-title').textContent = d.title || 'App folder';
+        const list = el.querySelector('.fd-pop-grid');
+        document.body.append(el);
+        const redraw = () => {
+          const ids = mine();
+          list.className = `fd-grid fd-pop-grid icon-${d.size || 'm'}` + (d.hideNames ? ' no-names' : '');
+          list.replaceChildren(...ids.map((id) => tile(id, list)), addTile(() => { closePop(); api.openPicker?.(); }));
+          const k = ids.length + 1, cols = k <= 4 ? 2 : k <= 9 ? 3 : 4, rows = Math.ceil(k / cols);
+          list.style.setProperty('--cols', cols);
+          list.style.setProperty('--rows', rows);
+          el.style.setProperty('--cols', cols);
+          el.style.setProperty('--rows', rows);
+          el.querySelector('.fd-pop-count').textContent = `${ids.length} app${ids.length === 1 ? '' : 's'}`;
+          place();
+        };
+        // Centred on the widget, kept on screen.
+        const place = () => {
+          const r = cardEl.getBoundingClientRect(), pw = el.offsetWidth, ph = el.offsetHeight;
+          el.style.left = Math.max(8, Math.min(r.left + r.width / 2 - pw / 2, innerWidth - pw - 8)) + 'px';
+          el.style.top = Math.max(8, Math.min(r.top + r.height / 2 - ph / 2, innerHeight - ph - 8)) + 'px';
+        };
+        // Grows out of the widget's own box (and shrinks back into it).
+        const fromCard = () => {
+          const r = cardEl.getBoundingClientRect(), p = el.getBoundingClientRect();
+          return `translate(${r.left - p.left}px, ${r.top - p.top}px) scale(${r.width / p.width}, ${r.height / p.height})`;
+        };
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const onDown = (e) => { if (!el.contains(e.target) && !cardEl.contains(e.target)) closePop(); };
+        const onKey = (e) => { if (e.key === 'Escape') closePop(); };
+        function closePop() {
+          if (!pop) return;
+          pop = null;
+          document.removeEventListener('pointerdown', onDown, true);
+          document.removeEventListener('keydown', onKey);
+          const done = () => { el.remove(); cardEl.classList.remove('fd-popped'); };
+          if (still) return done();
+          el.animate([{ transform: 'none', opacity: 1 }, { transform: fromCard(), opacity: 0 }], { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)' }).finished.then(done, done);
+        }
+        pop = { redraw, close: closePop };
+        redraw();
+        cardEl.classList.add('fd-popped'); // the widget's own tiles step back while the popup is open
+        if (!still) el.animate([{ transform: fromCard(), opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: 'cubic-bezier(.2,.9,.25,1)' });
+        list.addEventListener('click', (e) => { if (e.target.closest('a.fd-app') && !e.target.closest('.fd-out')) closePop(); });
+        list.addEventListener('click', (e) => { if (e.target.closest('.fd-out')) setTimeout(() => { draw(); pop?.redraw(); }, 0); });
+        setTimeout(() => { document.addEventListener('pointerdown', onDown, true); document.addEventListener('keydown', onKey); }, 0);
+        list.querySelector('.fd-app')?.focus({ preventScroll: true });
+      }
+
       // Drag an app from the bar onto the folder.
       const card = () => body.closest('.widget');
       body.addEventListener('dragover', (e) => {
@@ -513,6 +609,16 @@ export const WIDGET_TYPES = {
     ownName: true, // its own "Show folder name" switch instead of the generic Name pill
     settings: (w, ctx) => [
       { label: 'Folder name', text: true, placeholder: 'App folder', get: () => w.data.title, set: (v) => { w.data.title = v; } },
+      {
+        label: 'Layout', choice: [['grow', 'Expanded'], ['compact', 'Compact']], redraw: true,
+        hint: () => (w.data.compact ? 'A small square: three apps and More for the rest' : 'Grows to show every app'),
+        get: () => (w.data.compact ? 'compact' : 'grow'),
+        set: (v) => {
+          if (v === 'compact') { w.data.compact = true; w.size = '2x2'; return; }
+          w.data.compact = false;
+          ctx.fitFolder?.((w.data.ids || []).length + 1); // grows back to fit them all
+        },
+      },
       { label: 'Show folder name', hint: 'Off hides the folder’s title bar', get: () => nameShown(w), set: (v) => { w.showName = v; } },
       { label: 'Show app names', hint: 'Icons shrink a little to make room', get: () => !w.data.hideNames, set: (v) => { w.data.hideNames = !v; } },
       { label: 'Open apps in a new tab', get: () => !!w.data.newTab, set: (v) => { w.data.newTab = v; } },
@@ -530,7 +636,7 @@ export const WIDGET_TYPES = {
 /* ---------- Pinterest ---------- */
 const pinMemo = new Map(); // widget id -> last pins, so a settings change redraws instantly
 
-Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets);
+Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets, googleWidgets);
 
 WIDGET_TYPES.pinterest = {
   name: 'Pinterest',
@@ -1151,7 +1257,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       + (look === 'own' ? ' theme-own' : look !== 'glass' ? ' bg-' + look : '');
     el.dataset.id = w.id;
     // Every widget gets this same header: icon, name, count. Settings open from the right-click menu.
-    el.innerHTML = `<header class="w-head" title="Drag to move · Right-click for settings"><span class="w-icon">${type.icon}</span><span class="w-name"></span><span class="w-count"></span></header><div class="w-body"></div>`;
+    el.innerHTML = `<header class="w-head" title="Drag to move (or press and hold anywhere) · Right-click for settings"><span class="w-icon">${type.icon}</span><span class="w-name"></span><span class="w-count"></span></header><div class="w-body"></div>`;
     el.querySelector('.w-name').textContent = w.data.title || type.name;
     const count = el.querySelector('.w-count');
     type.mount(el.querySelector('.w-body'), w, {
@@ -1278,8 +1384,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   function drawMenu(w) {
     const type = WIDGET_TYPES[w.type];
     // The widget's own settings first, then how it looks. On/off things share one row of pills.
-    const own = type.settings?.(w, { apps, openPicker: () => openPicker(w) }) || [];
-    const sizes = sizesOf(w.type);
+    const own = type.settings?.(w, { apps, openPicker: () => openPicker(w), fitFolder: (n) => fitFolder(w, n) }) || [];
+    const sizes = type.dynamicSize && w.data.compact ? [] : sizesOf(w.type); // a compact folder is always 2×2
     if (menuMode === 'edit') return drawEdit(w, type, own);
     const rows = [
       ...(sizes.length > 1 ? [{
@@ -1394,7 +1500,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
         const ids = w.data.ids = w.data.ids || [];
         const here = ids.filter((id) => apps.all().some((a) => a.id === id)).length;
         if (on) w.data.ids = ids.filter((id) => id !== app.id);
-        else { if (!fitFolder(w, here + 1)) return; ids.push(app.id); }
+        else { if (!w.data.compact && !fitFolder(w, here + 1)) return; ids.push(app.id); }
         save(); apps.changed(); refresh(w);
         mounted.get(w.id)?.classList.add('w-editing');
         drawPicker(w);
@@ -1640,6 +1746,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   // It only lifts once the pointer actually moves, so clicks near the edge still do what they did.
   const EDGE = 14;     // px band along every edge
   const LIFT = 4;      // px of movement before it lifts
+  const HOLD = 300;    // ms to press and hold anywhere else in the widget to pick it up
+  const WOBBLE = 6;    // px the pointer may drift while holding
   function enableDrag(el, w) {
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -1648,10 +1756,10 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       const x = e.clientX - r.left, y = e.clientY - r.top;
       const onHead = y <= 44;
       const onEdge = x <= EDGE || y <= EDGE || r.width - x <= EDGE || r.height - y <= EDGE;
-      if (!onHead && !onEdge) return;
       // leave scrollbars alone
       const t = e.target;
       if (t !== el && t.scrollHeight > t.clientHeight && e.offsetX >= t.clientWidth) return;
+      if (!onHead && !onEdge) { holdToLift(el, w, e); return; }
       const pid = e.pointerId, x0 = e.clientX, y0 = e.clientY;
       const off = () => { removeEventListener('pointermove', wait); removeEventListener('pointerup', off); removeEventListener('pointercancel', off); };
       const wait = (ev) => {
@@ -1666,6 +1774,35 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       addEventListener('pointerup', off);
       addEventListener('pointercancel', off);
     });
+  }
+
+  // Anywhere that isn't a button, link or field: press and hold, and the widget sinks in a
+  // little, then pops up into your hand. Moving or letting go before then leaves things as they
+  // were (so text can still be selected and lists scrolled).
+  function holdToLift(el, w, e) {
+    const pid = e.pointerId, x0 = e.clientX, y0 = e.clientY;
+    el.classList.add('holding');
+    const stop = () => {
+      clearTimeout(timer);
+      el.classList.remove('holding');
+      removeEventListener('pointermove', drift);
+      removeEventListener('pointerup', stop);
+      removeEventListener('pointercancel', stop);
+    };
+    const drift = (ev) => { if (ev.pointerId === pid && Math.hypot(ev.clientX - x0, ev.clientY - y0) > WOBBLE) stop(); };
+    const timer = setTimeout(() => {
+      stop();
+      getSelection()?.removeAllRanges();
+      // the click that ends this press shouldn't also press whatever is under the pointer
+      const eat = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+      addEventListener('click', eat, true);
+      const dropEat = (ev) => { if (ev.pointerId !== pid) return; removeEventListener('pointerup', dropEat, true); setTimeout(() => removeEventListener('click', eat, true), 0); };
+      addEventListener('pointerup', dropEat, true);
+      startMove(el, w, e, { picked: true });
+    }, HOLD);
+    addEventListener('pointermove', drift);
+    addEventListener('pointerup', stop);
+    addEventListener('pointercancel', stop);
   }
 
   function settle(el, from) {
@@ -1691,7 +1828,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     layer.classList.toggle('moving', on);
   }
 
-  function startMove(el, w, e) {
+  function startMove(el, w, e, { picked = false } = {}) {
     const r = el.getBoundingClientRect();
     const dx = e.clientX - r.left;
     const dy = e.clientY - r.top;
@@ -1705,6 +1842,15 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     el.style.left = r.left + 'px';
     el.style.top = r.top + 'px';
     layer.append(el); // above the other widgets while it moves
+    // Picked up by holding: a little pop, so you can tell it's in your hand before you move.
+    if (picked && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.animate([
+        { transform: 'scale(.97)', boxShadow: '0 6px 20px rgba(0,0,0,.18)' },
+        { transform: 'scale(1.06)', boxShadow: '0 26px 54px rgba(0,0,0,.38)', offset: 0.55 },
+        { transform: 'scale(1.028)', boxShadow: '0 18px 40px rgba(0,0,0,.3)' },
+      ], { duration: 360, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+      navigator.vibrate?.(8);
+    }
     const snapping = gridOn();
     const g = grid();
     const [cw, ch] = cellsOf(w);
@@ -1801,7 +1947,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     ctxFor = w;
     ctxAt = { clientX: e.clientX, clientY: e.clientY, pointerId: -1 };
     // Folder: Add app first when the grid is full (no + tile left).
-    const folderFull = w.type === 'folder' && (w.data.ids || []).length >= folderCap(w.size);
+    const folderFull = w.type === 'folder' && !w.data.compact && (w.data.ids || []).length >= folderCap(w.size);
     // Other modes: "Move to Work" when there's one, "Move to…" (then pick) when there are several.
     const others = modes?.others() || [];
     const moveItem = others.length === 1

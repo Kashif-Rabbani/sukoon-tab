@@ -1,4 +1,5 @@
 // 3D Wallpaper Engine: photo → depth map (on this computer) → foreground cut-out → saved wallpaper.
+import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
 import * as ort from '../vendor/ort/ort.wasm.min.mjs';
 import * as store from './store.js';
 import {
@@ -153,7 +154,7 @@ async function openPhoto(file) {
     prepareSmall();
     render();
   } catch (e) {
-    console.error('[engine]', e);
+    note('engine: photo failed', e); // shown on the page by showFailure
     img = null;
     stage.classList.remove('has-img');
     showFailure(e);
@@ -171,7 +172,7 @@ async function createSession() {
     try {
       return await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: level });
     } catch (e) {
-      console.warn(`[engine] session (${level}) failed:`, e);
+      note(`engine: session (${level}) failed, trying the next`, e);
       first = first || e;
     }
   }
@@ -184,7 +185,7 @@ async function depthWithRetry(photo) {
     try {
       return await estimateDepth(photo, side);
     } catch (e) {
-      console.warn(`[engine] depth at ${side}px failed:`, e);
+      note(`engine: depth at ${side}px failed, retrying smaller`, e);
       first = first || e;
       $('#busyTitle').textContent = 'Retrying at a lower resolution…';
       await nextFrame();
@@ -572,7 +573,7 @@ $('#saveBtn').addEventListener('click', async () => {
     $('#savedMsg').hidden = false;
     tellParent('bettertab-engine-saved');
   } catch (e) {
-    console.error(e);
+    note('engine: save failed', e); // shown on the page
     $('#saveError').textContent = 'Couldn’t save this wallpaper. Try again.';
     $('#saveError').hidden = false;
   } finally {

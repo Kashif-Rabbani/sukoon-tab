@@ -12,9 +12,9 @@
 
   // Learn title → box art while browsing.
   let art = {};
-  chrome.storage.local.get(ART_KEY).then((r) => { art = r[ART_KEY] || {}; }).catch(() => {});
+  if (W.alive()) chrome.storage.local.get(ART_KEY).then((r) => { art = r[ART_KEY] || {}; }).catch(() => {});
   function learnArt() {
-    if (watchId()) return;
+    if (watchId() || !W.alive()) return;
     let changed = false;
     for (const img of document.querySelectorAll('img.boxart-image, .title-card img, img[class*="boxart"]')) {
       const t = W.norm(img.alt || img.closest('[aria-label]')?.getAttribute('aria-label'));
@@ -24,7 +24,7 @@
     if (changed) {
       const keys = Object.keys(art);
       if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete art[k];
-      chrome.storage.local.set({ [ART_KEY]: art }).catch(() => {});
+      W.put({ [ART_KEY]: art });
     }
   }
   setInterval(learnArt, 4000);

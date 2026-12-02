@@ -5,6 +5,14 @@
 (() => {
   if (window.BetterTabWatch) return;
 
+  // After the extension is reloaded or updated, scripts in tabs that were already open lose
+  // chrome.storage: calls then throw straight away ("Extension context invalidated"), which
+  // .catch() can't stop. So every save checks first, and goes quiet once disconnected.
+  const alive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
+  const put = (obj) => {
+    if (!alive()) return Promise.resolve();
+    try { return chrome.storage.local.set(obj).catch(() => {}); } catch { return Promise.resolve(); }
+  };
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
@@ -63,7 +71,7 @@
     chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.state) enabled = readEnabled(ch.state.newValue); });
 
     async function save(force = false) {
-      if (!enabled || saving) return;
+      if (!enabled || saving || !alive()) return;
       const v = adapter.video();
       if (!v) return;
       const key = adapter.key();
@@ -99,5 +107,5 @@
     window.addEventListener('pagehide', () => save(true));
   }
 
-  window.BetterTabWatch = { start, parseEpisode, freshMeta, longestPlaying, clean, norm };
+  window.BetterTabWatch = { start, parseEpisode, freshMeta, longestPlaying, clean, norm, alive, put };
 })();

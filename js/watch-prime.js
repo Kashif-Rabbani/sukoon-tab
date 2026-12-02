@@ -14,6 +14,8 @@
   const MIN_LENGTH = 5 * 60;      // ignore trailers and ads (< 5 min)
   const SAVE_EVERY = 15 * 1000;   // regular saves while playing
   const store = chrome.storage.local;
+  // false once the extension is reloaded: this tab's script is then disconnected and goes quiet
+  const alive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
 
   let enabled = true;
   let lastSave = 0;
@@ -145,7 +147,7 @@
 
   let saving = false;
   async function save(force = false) {
-    if (!enabled || saving) return;
+    if (!enabled || saving || !alive()) return;
     const v = mainVideo();
     if (!v) return;
     const now = Date.now();

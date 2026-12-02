@@ -55,6 +55,8 @@ A few ideas guide every decision:
 
 **Widgets**
 - To-do, Notes, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder
+- Gmail accounts: every Gmail account signed in on your browser, one click to each inbox
+- App folders that grow with your apps, or stay a compact square with the rest one click away
 - GitHub contributions, GitLab, Jira and Pinterest
 - Snap to a grid or move freely; several sizes; each has its own small settings menu
 
@@ -81,6 +83,8 @@ That's it. The BetterTab icon now appears in your extensions list.
 > **Works in other Chromium browsers too.** Edge (`edge://extensions`), Brave (`brave://extensions`), Arc, Opera and Vivaldi all support "Load unpacked" in the same way.
 
 ### Updating
+
+BetterTab tells you when a new release is out: a small notice appears in the corner of the new tab with **What's new** and **Download**. (Browsers don't update extensions loaded with *Load unpacked* by themselves, so the steps below are still yours to do.)
 
 Download the new release, unzip it over the old folder (or into a new one), then press the **↻ reload** button on BetterTab's card in `chrome://extensions`. Your settings, notes and wallpapers are kept, because they live in the browser, not in the folder.
 
@@ -119,6 +123,8 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 
 - **Settings, apps, notes, widgets and wallpapers** are stored in your browser (`chrome.storage` and IndexedDB).
 - **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. Turning it off deletes what was saved.
+- **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
+- **Update check:** once a day BetterTab asks GitHub (`api.github.com`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
 - **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
 
 ### Why it asks for these permissions

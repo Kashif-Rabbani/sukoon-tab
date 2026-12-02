@@ -1,3 +1,4 @@
+import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
 import * as store from './store.js';
 import {
   normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
@@ -11,6 +12,8 @@ import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
+import { loadGoogleAccounts } from './google-widget.js';
+import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -43,6 +46,7 @@ const DEFAULT_SETTINGS = {
   watchHotstar: true,      // Keep watching: JioHotstar
   modesOn: true,           // false = one mode: no Chill/Work switcher
   splitModes: false,       // "Separate setups": Chill and Work keep their own settings
+  updateCheck: true,       // once a day, ask GitHub whether a newer BetterTab is out
   weatherOn: false,        // off until you turn it on (it needs a location)
   weatherUnit: 'celsius',  // 'celsius' | 'fahrenheit'
   weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
@@ -80,7 +84,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'openSections', 'brandfetchId', 'weatherLoc', 'builtinClockTop'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'openSections', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -658,7 +662,7 @@ async function fetchIconFor(app, { skipBrandfetch = false } = {}) {
     const res = await resolveIcon(app.url, { brandfetchId: bf, skipBrandfetch: skipBrandfetch || recentMiss, name: app.name });
     await applyIcon(app, res);
   } catch (err) {
-    console.warn('Icon lookup failed for', app.url, err);
+    note('icon lookup failed for', app.url, err); // it keeps its current icon
   }
 }
 
@@ -1369,6 +1373,7 @@ const ICON = {
   watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8" stroke-linecap="round"/></svg>',
   weather: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="8" r="3"/><path d="M8.5 2.5v1M3 8h1M4.6 4.1l.7.7"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 19z"/></svg>',
   modes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="3" fill="currentColor"/></svg>',
+  about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg>',
   data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg>',
 };
 const pct = (v) => `${v}%`;
@@ -1632,6 +1637,34 @@ const SETTINGS = [
       },
     ],
   },
+  {
+    id: 'about',
+    title: 'About',
+    icon: ICON.about,
+    summary: () => `BetterTab ${appVersion}${updateFound ? ` · ${updateFound.version} is out` : ''}`,
+    items: [
+      {
+        type: 'toggle', key: 'updateCheck', label: 'Tell me about new versions',
+        hint: 'Checks GitHub once a day and shows a small notice',
+        onChange: (v) => { if (v) showUpdate(); else hideUpdate(); },
+      },
+      {
+        type: 'buttons', label: 'Updates', hint: () => updateHint,
+        buttons: [
+          { label: 'Check now', onClick: async () => {
+            updateHint = 'Checking…'; settingsUI.refresh();
+            try {
+              updateFound = await checkForUpdate({ force: true, ignoreDismissed: true });
+              updateHint = updateFound ? `BetterTab ${updateFound.version} is out` : `You have the latest version (${appVersion})`;
+              if (updateFound) showUpdate({ again: true });
+            } catch { updateHint = 'Couldn’t reach GitHub. Try again later.'; }
+            settingsUI.refresh();
+          } },
+          { label: 'Releases', onClick: () => window.open(`https://github.com/${REPO}/releases`, '_blank', 'noopener') },
+        ],
+      },
+    ],
+  },
 ];
 
 let settingsUI = { refresh() {} };
@@ -1660,7 +1693,7 @@ async function resetClock() {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   const blob = new Blob([JSON.stringify({ betterTab: 1, ...all }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -2471,8 +2504,55 @@ const widgets = createWidgetLayer({
 
 /* ============================ boot ============================ */
 
+// Look again when you come back to the tab (e.g. after opening Gmail).
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state) addGoogleFolder(); });
+// The first time Gmail accounts are found on this browser, a "Gmail accounts" widget is added
+// for them (once; remove it and it stays gone, and it's always in + → Widgets).
+async function addGoogleFolder() {
+  if (state.gaccAdded) return;
+  const list = await loadGoogleAccounts().catch(() => []);
+  if (!list.length) return; // not signed in to Gmail yet: try again later
+  state.gaccAdded = true;
+  save();
+  if (!state.profiles.some((p) => (p.widgets || []).some((w) => w.type === 'gaccounts'))) {
+    if (state.settings.widgetsShown === false) { state.settings.widgetsShown = true; applyWidgetsShown(); }
+    widgets.add('gaccounts');
+  }
+}
+
+/* ---------- "A new version is out" (js/updates.js) ---------- */
+let appVersion = '', updateFound = null, updateHint = 'Checks for a new version once a day';
+currentVersion().then((v) => { appVersion = v; });
+function hideUpdate() {
+  const el = $('#updNote');
+  if (!el) return;
+  el.classList.remove('in');
+  setTimeout(() => el.remove(), 300);
+}
+async function showUpdate({ again = false } = {}) {
+  if (state.settings.updateCheck === false) return;
+  const rel = again ? updateFound : await checkForUpdate().catch(() => null);
+  if (!rel) return;
+  updateFound = rel;
+  $('#updNote')?.remove();
+  const el = document.createElement('div');
+  el.id = 'updNote';
+  el.className = 'upd-note';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="upd-text"><b></b><span>Download it, unzip it over your BetterTab folder, then press ↻ on the extensions page.</span></div>
+    <div class="upd-btns"><a class="upd-btn" target="_blank" rel="noopener" data-k="notes">What’s new</a><a class="upd-btn primary" target="_blank" rel="noopener" data-k="dl">Download</a></div>
+    <button type="button" class="upd-x" aria-label="Dismiss until the next version" title="Dismiss until the next version"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+  el.querySelector('b').textContent = `BetterTab ${rel.version} is out`;
+  el.querySelector('[data-k="notes"]').href = rel.notes;
+  el.querySelector('[data-k="dl"]').href = rel.download;
+  el.querySelector('.upd-x').addEventListener('click', () => { dismissUpdate(rel.version); hideUpdate(); });
+  document.body.append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+}
+
 async function boot() {
   store.remove('watch:youtube'); // Keep watching no longer supports YouTube
+  store.remove('gacc:seen');     // the old Gmail-page account list (accounts now come from Gmail's feed)
   const got = await store.get('state');
   const firstNotes = !got.state?.notesAdded; // Notes was just added to the bar: keep that
   state = normalize(got.state?.profiles ? got.state : freshState());
@@ -2492,6 +2572,8 @@ async function boot() {
   await renderDock();
   renderContinue();
   refreshWeather();
+  addGoogleFolder();
+  setTimeout(() => showUpdate(), 1500); // after the page has settled
 
   setTimeout(() => { booted = true; }, 600);
   // Notes opens from its tile, search or a folder via #notes.

@@ -982,6 +982,13 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
   transition: transform .32s cubic-bezier(.2,.8,.2,1), box-shadow .32s ease;
 }
 .widget.just-added { animation: pop .45s cubic-bezier(.2,.8,.2,1); }
+/* Press and hold to pick a widget up: it sinks in a little while you hold (widgets.js → holdToLift) */
+.widget.holding {
+  transform: scale(.97); transform-origin: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.06);
+  transition: transform .3s cubic-bezier(.3,.7,.4,1), box-shadow .3s ease;
+}
+@media (prefers-reduced-motion: reduce) { .widget.holding { transform: none; } }
 /* The whole area a widget can move in, shown while it is in hand. */
 .w-zone {
   position: absolute; border-radius: calc(var(--wu) * .27); pointer-events: none;
@@ -1038,20 +1045,20 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
 .todo-item:hover, .todo-item:focus-visible { background: rgba(255,255,255,.05); }
 .todo-check {
   flex: none; width: 19px; height: 19px; border-radius: 6px; position: relative;
-  box-shadow: inset 0 0 0 1.6px rgba(255,255,255,.4); transition: background .2s, box-shadow .2s;
+  box-shadow: inset 0 0 0 1.6px rgba(255,255,255,.4); transition: background .12s, box-shadow .12s;
 }
 .todo-item:hover .todo-check { box-shadow: inset 0 0 0 1.6px rgba(255,255,255,.7); }
 .todo-item.done .todo-check { background: #2f9d57; box-shadow: none; }
 .todo-item.done .todo-check::after {
   content: ''; position: absolute; left: 6.5px; top: 3px; width: 4.5px; height: 9px;
   border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
-  animation: tick-in .25s var(--ease);
+  animation: tick-in .16s var(--ease);
 }
 @keyframes tick-in { from { opacity: 0; transform: rotate(45deg) scale(.4); } }
 .todo-text {
   flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.35;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  text-decoration: line-through transparent; transition: color .25s, text-decoration-color .25s;
+  text-decoration: line-through transparent; transition: color .15s, text-decoration-color .15s;
 }
 .todo-item.done .todo-text { color: rgba(255,255,255,.5); text-decoration-color: currentColor; }
 .todo-widget .w-icon { display: none; }
@@ -2720,3 +2727,100 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
   transition: opacity .16s ease, transform .2s cubic-bezier(.3,1.3,.5,1);
 }
 .s-tip.show { opacity: 1; transform: none; }
+
+/* ---------- App folder, Compact layout: the "More" tile and the whole-folder popup ---------- */
+.fd-mini {
+  width: var(--icon); height: var(--icon); flex: none; box-sizing: border-box;
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: calc(var(--icon) * .07);
+  padding: calc(var(--icon) * .13); border-radius: calc(var(--icon) * .24);
+  background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 4px 14px rgba(0,0,0,.2);
+  transition: background .2s ease;
+}
+.fd-mini img { width: 100%; height: 100%; object-fit: cover; border-radius: 24%; display: block; }
+.fd-more:hover .fd-mini { background: rgba(255,255,255,.16); }
+.fd-more::after { display: none; }
+/* while the popup is open, the folder's own tiles step back so the popup reads as the folder itself */
+.widget.fd-popped .w-body { opacity: 0; transition: opacity .2s ease; }
+.widget .w-body { transition: opacity .25s ease; }
+.fd-pop {
+  position: fixed; z-index: 40; box-sizing: border-box;
+  width: calc(var(--cols, 3) * 84px + (var(--cols, 3) - 1) * 12px + 36px);
+  padding: 14px 18px 18px; border-radius: 26px; transform-origin: 0 0;
+  color: var(--text);
+  background: rgba(8, 12, 14, .62);
+  border: 1px solid rgba(255,255,255,.12);
+  backdrop-filter: blur(30px) saturate(160%); -webkit-backdrop-filter: blur(30px) saturate(160%);
+  box-shadow: 0 24px 60px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.07);
+}
+.fd-pop-head { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 12px; }
+.fd-pop-title { flex: 1; font: 600 15px Inter, system-ui, sans-serif; color: #fff; }
+.fd-pop-count { font-size: 12px; color: rgba(255,255,255,.5); }
+.fd-pop-grid { flex: none; height: calc(var(--rows, 2) * 92px + (var(--rows, 2) - 1) * var(--gy)); }
+.fd-pop-grid.no-names { height: calc(var(--rows, 2) * 72px + (var(--rows, 2) - 1) * var(--gy)); }
+.fd-pop.bg-dark { background: rgba(8, 12, 14, .9); }
+
+/* ---------- Gmail accounts: a stack like Gmail's inbox card (default look: white) ---------- */
+.widget.type-gaccounts .w-body { padding: 0 !important; overflow: hidden; } /* the stack runs edge to edge */
+.gm { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.gm-head { display: flex; align-items: center; gap: 9px; padding: 12px 16px 5px; flex: none; }
+.gm-logo { display: inline-grid; width: 24px; flex: none; }
+.gm-logo svg { width: 100%; height: auto; display: block; }
+.gm-title { flex: 1; font: 500 17px Inter, system-ui, sans-serif; letter-spacing: -.01em; }
+.gm-count { min-width: 22px; padding: 2px 8px; border-radius: 999px; text-align: center; font: 700 12.5px Inter, system-ui, sans-serif; color: #fff; background: #c5221f; }
+.gm-count:empty { display: none; }
+.gm-list { list-style: none; margin: 0; padding: 0 6px 6px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.gm-list[hidden] { display: none; }
+.gm-item { position: relative; margin-bottom: 2px; }
+/* rounded rows: the hover sits inside the card like a pill, not edge to edge */
+.gm-row { display: block; padding: 9px 10px; border-radius: 12px; color: inherit; text-decoration: none; transition: background .15s ease, padding .15s ease; }
+/* room for the × only while it shows */
+.gm-item:hover .gm-row, .gm-item:focus-within .gm-row { padding-right: 32px; }
+.gm-row:hover, .gm-row:focus-visible { background: rgba(127,127,127,.12); outline: none; }
+.gm-row:focus-visible { box-shadow: inset 0 0 0 2px rgba(66,133,244,.55); }
+/* One size for every address, small enough for most to fit; a longer one is cut off with … (the full address is in its tooltip) */
+.gm-mail { display: block; min-width: 0; font-size: 12px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-mail b { font-weight: 600; }
+.gm-mail span { opacity: .55; }
+.gm-x {
+  position: absolute; right: 6px; top: 50%; translate: 0 -50%; width: 24px; height: 24px; border: 0; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: inherit; cursor: pointer;
+  opacity: 0; transition: opacity .15s ease, background .15s ease;
+}
+.gm-item:hover .gm-x, .gm-x:focus-visible { opacity: .55; }
+.gm-x:hover { opacity: 1 !important; background: rgba(127,127,127,.18); }
+.gm-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 8px 16px 16px; text-align: center; }
+.gm-empty[hidden] { display: none; }
+.gm-empty p { margin: 0; font-size: 12.5px; line-height: 1.4; opacity: .7; }
+.gm-open { font-size: 12.5px; font-weight: 600; color: inherit; text-decoration: none; padding: 6px 12px; border-radius: 999px; background: rgba(127,127,127,.16); }
+.gm-open:hover { background: rgba(127,127,127,.26); }
+/* Default: Gmail's own colours: a pale header over a white list */
+.widget.type-gaccounts.theme-own { background: #fff; color: #1f1f1f; border-color: rgba(0,0,0,.06); box-shadow: 0 14px 36px rgba(0,0,0,.22); }
+.type-gaccounts.theme-own .gm-title { color: #5f6368; }
+.type-gaccounts.theme-own .gm-list { scrollbar-color: rgba(0,0,0,.2) transparent; }
+.fd-grid[hidden] { display: none; }
+
+/* ---------- "A new version is out" (app.js → showUpdate) ---------- */
+.upd-note {
+  position: fixed; left: 16px; bottom: 16px; z-index: 30; box-sizing: border-box;
+  width: min(330px, calc(100vw - 32px)); padding: 14px 40px 14px 16px; border-radius: 18px;
+  color: var(--text);
+  background: rgba(8, 12, 14, .62); border: 1px solid rgba(255,255,255,.12);
+  backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%);
+  box-shadow: 0 16px 40px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.06);
+  opacity: 0; transform: translateY(12px) scale(.98);
+  transition: opacity .35s ease, transform .45s cubic-bezier(.2,.9,.25,1);
+}
+.upd-note.in { opacity: 1; transform: none; }
+.upd-text b { display: block; font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 3px; }
+.upd-text span { display: block; font-size: 12px; line-height: 1.4; color: rgba(255,255,255,.62); }
+.upd-btns { display: flex; gap: 8px; margin-top: 11px; }
+.upd-btn { padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #fff; text-decoration: none; background: rgba(255,255,255,.1); transition: background .15s ease; }
+.upd-btn:hover { background: rgba(255,255,255,.18); }
+.upd-btn.primary { background: #fff; color: #111; }
+.upd-btn.primary:hover { background: rgba(255,255,255,.85); }
+.upd-x {
+  position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; border: 0; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: rgba(255,255,255,.6); cursor: pointer; transition: background .15s, color .15s;
+}
+.upd-x:hover { background: rgba(255,255,255,.12); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .upd-note { transition-duration: .01s; } }
