@@ -1838,6 +1838,18 @@ function applyClockTop(v = currentClockTop()) {
   root.setProperty('--wall-h', dh + 'px');
 }
 addEventListener('resize', () => applyClockTop());
+// The clock first shows once it's in its real place: the wallpaper has loaded (its size sets the
+// clock's spot and size, its brightness the colour) and the fonts are in. Then it rises.
+let clockShown = false;
+function placeClockFirst() {
+  if (clockShown) return;
+  clockShown = true;
+  const fonts = document.fonts?.ready || Promise.resolve();
+  Promise.race([fonts, new Promise((r) => setTimeout(r, 600))]).then(() => {
+    applyClockTop();
+    requestAnimationFrame(() => document.body.classList.add('clock-ready'));
+  });
+}
 const wallBg = $('#wallBg'), wallFg = $('#wallFg');
 let shownWall = null;
 let wallUrls = [];
@@ -1990,6 +2002,7 @@ async function applyWallpaper(onShow) {
   readWallBrightness();
   readWallPalette();
   applyClockTop();
+  placeClockFirst();
   if (sdlg.open) settingsUI.refresh();
   onShow?.();
   requestAnimationFrame(() => {
@@ -2574,6 +2587,7 @@ async function boot() {
   refreshWeather();
   addGoogleFolder();
   setTimeout(() => showUpdate(), 1500); // after the page has settled
+  setTimeout(placeClockFirst, 1500);      // a wallpaper that never loads still gets its clock
 
   setTimeout(() => { booted = true; }, 600);
   // Notes opens from its tile, search or a folder via #notes.
