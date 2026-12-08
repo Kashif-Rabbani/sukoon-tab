@@ -1,6 +1,6 @@
 // Team widgets: GitLab and Jira.
 //
-// Both follow the other widgets: a `connect` step in the widget's Edit panel, compact settings,
+// Both follow the other widgets: a `connect` step in the widget's Settings panel, compact settings,
 // sizes 2×4 / 4×2 / 4×4, and an own "Default" theme. Sign-in details are kept under
 // 'gitlab:auth' and 'jira:auth' in this browser's storage only (left out of backups);
 // every widget of that kind shares them.

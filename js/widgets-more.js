@@ -382,7 +382,7 @@ export const extraWidgets = {
   capture: {
     // (kept as "capture" so existing notes carry over)
     name: 'Sticky note',
-    editFocus: '.sn-text', // Edit just puts you in the note
+    editFocus: '.sn-text', // Settings just puts you in the note
     description: 'A sticky note. Tap and type. Right-click to change its colour.',
     icon: I.note,
     hideName: true,
@@ -638,7 +638,7 @@ export const extraWidgets = {
         });
       }
     },
-    // Right-click → Edit, or the button in the widget: connect a calendar in a few steps.
+    // Right-click → Settings, or the button in the widget: connect a calendar in a few steps.
     connect: {
       title: 'Connect your calendar',
       render(box, w, { done, close }) {

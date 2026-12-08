@@ -46,8 +46,7 @@
     "storage",
     "unlimitedStorage",
     "favicon",
-    "geolocation",
-    "identity"
+    "geolocation"
   ],
   "host_permissions": [
     "<all_urls>"

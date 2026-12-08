@@ -37,6 +37,7 @@ function tx(mode, fn) {
 export const putWallpaper = (w) => tx('readwrite', (s) => { s.put(w); return w; });
 export const getWallpaper = (id) => tx('readonly', (s) => s.get(id));
 export const deleteWallpaper = (id) => tx('readwrite', (s) => s.delete(id));
+export const clearWallpapers = () => tx('readwrite', (s) => s.clear());
 export async function listWallpapers() {
   const all = await tx('readonly', (s) => s.getAll());
   return (all || []).sort((a, b) => a.createdAt - b.createdAt);

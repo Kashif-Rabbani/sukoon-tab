@@ -22,6 +22,11 @@ export async function remove(keys) {
   for (const k of [].concat(keys)) localStorage.removeItem(k);
 }
 
+export async function clear() {
+  if (local) return chrome.storage.local.clear();
+  localStorage.clear();
+}
+
 export async function getAll() {
   if (local) return chrome.storage.local.get(null);
   const out = {};

@@ -20,7 +20,7 @@ import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.
 const NOTES_URL = new URL('newtab.html#notes', location.href).href;
 const notesApp = () => ({ id: 'notes_' + Math.random().toString(36).slice(2, 8), name: 'Notes', url: NOTES_URL, builtin: 'notes', icon: { kind: 'builtin', source: 'custom' } });
 import {
-  listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, engineInstalled, downloadEngine, removeEngine, MODEL_SIZE_MB,
+  listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, clearWallpapers, engineInstalled, downloadEngine, removeEngine, MODEL_SIZE_MB,
 } from './wallstore.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -68,23 +68,43 @@ const WATCH_SERVICES = [
 const watchKey = (id) => 'watch:' + id;
 
 
-// The clock always belongs to the mode, even without separate setups.
-// Kept on profile.clock (plus its position as `top`) and copied into settings for the active mode.
+// The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
+// position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
+// restores that picture's clock instead of carrying the last one over.
 const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
+const wallKey = (p) => p?.wallpaper || 'builtin';
+function clockDefaults(id) {
+  const b = BUILTINS[id];
+  const d = {};
+  for (const k of CLOCK_KEYS) d[k] = DEFAULT_SETTINGS[k];
+  if (b?.clockFade != null) d.clockFade = b.clockFade;
+  return d;
+}
 function stashClock(st = state) {
   const p = st?.profiles && activeOf(st);
   if (!p) return;
-  p.clock = { ...p.clock };
-  for (const k of CLOCK_KEYS) p.clock[k] = st.settings[k];
+  const id = wallKey(p);
+  const prev = p.wallClocks?.[id] || {};
+  const next = { ...prev };
+  for (const k of CLOCK_KEYS) next[k] = st.settings[k];
+  if ('showDate' in st.settings) next.showDate = st.settings.showDate;
+  else delete next.showDate;
+  p.wallClocks = { ...p.wallClocks, [id]: next };
 }
 function loadClock(st = state) {
-  const c = activeOf(st)?.clock;
-  if (c) for (const k of CLOCK_KEYS) if (k in c) st.settings[k] = c[k];
+  const p = activeOf(st);
+  if (!p) return;
+  const id = wallKey(p);
+  const saved = p.wallClocks?.[id];
+  const d = clockDefaults(id);
+  for (const k of CLOCK_KEYS) st.settings[k] = saved && k in saved ? saved[k] : d[k];
+  if (saved && 'showDate' in saved) st.settings.showDate = saved.showDate;
+  else delete st.settings.showDate;
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'openSections', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -129,7 +149,23 @@ function normalize(st) {
     if (chill?.wallpaper === 'dusk' && chill.clock?.clockFade == null) chill.clock = { ...chill.clock, clockFade: 30 };
     st.duskDefault = true;
   }
+  // Which settings sections are open stays in this tab. A new tab starts with them closed.
+  delete st.settings.openSections;
   st.modeSettings = st.modeSettings || {};
+  for (const ms of Object.values(st.modeSettings)) delete ms.openSections;
+  // Older saves kept one clock per mode. That clock stays with the wallpaper it was set on.
+  for (const p of st.profiles) {
+    if (p.wallClocks) continue;
+    const snap = { ...(p.clock || {}) };
+    // Without separate setups the shared settings are the active mode's clock, so the other mode keeps its own.
+    const src = st.settings.splitModes
+      ? (p.id === st.activeProfile ? st.settings : st.modeSettings[p.id])
+      : (p.id === st.activeProfile ? st.settings : null);
+    if (src) for (const k of CLOCK_KEYS) if (k in src) snap[k] = src[k];
+    if (src && 'showDate' in src) snap.showDate = src.showDate;
+    else if (!st.settings.splitModes && 'showDate' in st.settings) snap.showDate = st.settings.showDate;
+    p.wallClocks = Object.keys(snap).length ? { [p.wallpaper || 'builtin']: snap } : {};
+  }
   if (st.settings.splitModes && st.settingsMode && st.settingsMode !== st.activeProfile) {
     swapSettings(st, st.settingsMode, st.activeProfile);
   }
@@ -1420,7 +1456,7 @@ const SETTINGS = [
     items: [
       // Everyday: Position, Size, 24-hour time. Advanced adds Weight, Fade, Colour and the rest.
       {
-        type: 'slider', label: 'Position', hint: 'Each wallpaper remembers its own', min: 2, max: 40, step: 0.5, format: pct,
+        type: 'slider', label: 'Position', hint: 'Saved with this wallpaper, along with the rest of the clock', min: 2, max: 40, step: 0.5, format: pct,
         get: currentClockTop, set: setClockTop, off: () => !!state.settings.clockMini,
       },
       { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), off: () => !!state.settings.clockMini },
@@ -1563,7 +1599,15 @@ const SETTINGS = [
       {
         type: 'toggle', label: 'Show Keep watching',
         hint: () => (modesOn() ? `Just for ${profile().name} mode` : 'Pick up shows where you left off'),
-        get: () => watchShown(), set: (v) => { profile().showWatch = v; save(); },
+        get: () => watchShown(),
+        set: (v) => {
+          // Keep watching takes room from the bottom of the widget area: refuse while widgets fill it.
+          if (v && !roomForWatch()) {
+            uiAlert({ title: 'No room for Keep watching', message: 'Your widgets fill the space Keep watching needs. Remove some widgets to turn on Keep watching.' });
+            return;
+          }
+          profile().showWatch = v; save();
+        },
         onChange: () => renderContinue(),
       },
     ].concat(WATCH_SERVICES.map((svc) => ({
@@ -1635,6 +1679,10 @@ const SETTINGS = [
           { label: 'Import', file: true, accept: 'application/json', onFile: importBackup },
         ],
       },
+      {
+        type: 'buttons', label: 'Start over', hint: 'Apps, modes, widgets, notes, wallpapers and settings',
+        buttons: [{ label: 'Reset everything', kind: 'danger-ghost', onClick: resetEverything }],
+      },
     ],
   },
   {
@@ -1672,7 +1720,8 @@ let settingsUI = { refresh() {} };
 function setClockTop(v) {
   applyClockTop(v);
   const p = profile();
-  p.clock = { ...p.clock, top: v };
+  const id = wallKey(p);
+  p.wallClocks = { ...p.wallClocks, [id]: { ...p.wallClocks?.[id], top: v } };
   save();
 }
 
@@ -1681,10 +1730,11 @@ function setClockTop(v) {
 async function resetClock() {
   if (!(await uiConfirm({ title: 'Reset the clock?', message: 'Position, size, weight, fade, colour, 24-hour time, date and small clock go back to how they started.', confirmLabel: 'Reset' }))) return;
   const st = state.settings, p = profile();
+  const id = wallKey(p);
   for (const k of ['clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockMini', 'clock24']) st[k] = DEFAULT_SETTINGS[k];
   delete st.showDate;
-  st.clockFade = BUILTINS[p.wallpaper]?.clockFade ?? currentWallRec?.clockFade ?? 0;
-  if (p.clock) delete p.clock.top;
+  st.clockFade = BUILTINS[id]?.clockFade ?? currentWallRec?.clockFade ?? 0;
+  if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
   stashClock();
   setClock24(st.clock24); lastMinute = '';
   applyTypeStyle(); applyClockTop();
@@ -1700,6 +1750,20 @@ async function exportBackup() {
   a.download = 'bettertab-backup.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function resetEverything() {
+  if (!(await uiConfirm({
+    title: 'Reset everything?',
+    message: 'BetterTab goes back to brand new. Apps, modes, widgets, notes, wallpapers and settings are removed. This can’t be undone.',
+    confirmLabel: 'Reset everything',
+    danger: true,
+  }))) return;
+  clearTimeout(saveTimer);
+  selfWrite = true;
+  await store.clear();
+  await clearWallpapers().catch(() => {});
+  await removeEngine().catch(() => {});
+  location.reload();
 }
 async function importBackup(file) {
   try {
@@ -1718,8 +1782,8 @@ function initSettings() {
   settingsUI = buildSettings($('#settingsBody'), SETTINGS, {
     settings: () => state.settings,
     save,
-    openSections: () => state.settings.openSections || ['wallpaper'],
-    setOpenSections: (ids) => { state.settings.openSections = ids; save(); },
+    openSections: () => [],
+    setOpenSections: () => {},
   });
   syncAdvanced();
 }
@@ -1817,12 +1881,23 @@ let currentWallRec = null;    // the saved record of the wallpaper on screen (nu
 
 // The mode's own position, else the one saved with its wallpaper.
 function currentClockTop() {
-  const own = profile().clock?.top;
+  const p = profile();
+  const id = wallKey(p);
+  const own = p.wallClocks?.[id]?.top;
   if (own != null) return own;
-  if (currentWallRec) return currentWallRec.clockTop ?? DEFAULT_CLOCK_TOP;
-  const b = BUILTINS[profile().wallpaper];
+  if (!BUILTINS[id] && currentWallRec) return currentWallRec.clockTop ?? DEFAULT_CLOCK_TOP;
+  const b = BUILTINS[id];
   if (b?.clockTop != null) return b.clockTop;
-  return state.settings.builtinClockTop ?? DEFAULT_CLOCK_TOP;
+  if (id === 'builtin' && state.settings.builtinClockTop != null) return state.settings.builtinClockTop;
+  return DEFAULT_CLOCK_TOP;
+}
+// A wallpaper you haven't adjusted yet uses the fade it was saved with.
+function tuneUnsavedWallClock() {
+  const p = profile();
+  const id = wallKey(p);
+  if (p.wallClocks?.[id] || !currentWallRec || currentWallRec.clockFade == null) return;
+  state.settings.clockFade = currentWallRec.clockFade;
+  applyClockColor();
 }
 // The clock's spot is a % of the wallpaper's height, not the window's. The wallpaper fills the
 // window and is cropped to fit, so on a wider or taller screen (a 16:10 laptop vs a 16:9 monitor)
@@ -1838,18 +1913,6 @@ function applyClockTop(v = currentClockTop()) {
   root.setProperty('--wall-h', dh + 'px');
 }
 addEventListener('resize', () => applyClockTop());
-// The clock first shows once it's in its real place: the wallpaper has loaded (its size sets the
-// clock's spot and size, its brightness the colour) and the fonts are in. Then it rises.
-let clockShown = false;
-function placeClockFirst() {
-  if (clockShown) return;
-  clockShown = true;
-  const fonts = document.fonts?.ready || Promise.resolve();
-  Promise.race([fonts, new Promise((r) => setTimeout(r, 600))]).then(() => {
-    applyClockTop();
-    requestAnimationFrame(() => document.body.classList.add('clock-ready'));
-  });
-}
 const wallBg = $('#wallBg'), wallFg = $('#wallFg');
 let shownWall = null;
 let wallUrls = [];
@@ -1962,8 +2025,33 @@ function renderClockColors(el) {
 
 addEventListener('resize', () => { clearTimeout(readWallBrightness.t); readWallBrightness.t = setTimeout(readWallBrightness, 300); });
 
+// Same entrance as a new tab: the clock rises into its place for this picture.
+function replayClockEntrance() {
+  const time = $('.time');
+  if (!time) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) {
+    time.classList.add('clock-hold');
+    void time.offsetWidth;
+  }
+  loadClock();
+  tuneUnsavedWallClock();
+  lastMinute = '';
+  readWallBrightness();
+  readWallPalette();
+  applyTypeStyle();
+  applyClockTop();
+  if (sdlg.open) settingsUI.refresh();
+  if (reduce) return;
+  time.classList.remove('clock-hold');
+  time.style.animation = 'none';
+  void time.offsetWidth;
+  time.style.animation = '';
+}
+
 // onShow runs as soon as the new picture starts showing; the promise settles once the blend is done.
-async function applyWallpaper(onShow) {
+// rise: wallpaper choice only. The clock keeps its old look until the crossfade, then rises in.
+async function applyWallpaper(onShow, { rise = false } = {}) {
   let id = profile().wallpaper || 'builtin';
   let pick = BUILTINS[id] || BUILTINS.builtin, urls = [];
   let rec = null;
@@ -1980,6 +2068,7 @@ async function applyWallpaper(onShow) {
     } catch { id = 'builtin'; pick = BUILTINS.builtin; }
   }
   currentWallRec = rec;
+  if (!rise) tuneUnsavedWallClock();
   if (id === shownWall) { urls.forEach(URL.revokeObjectURL); applyClockTop(); onShow?.(); return; }
   const first = shownWall === null;
   shownWall = id;
@@ -1999,20 +2088,36 @@ async function applyWallpaper(onShow) {
     fgSrc ? loadImg(wallFg, fgSrc) : Promise.resolve(),
   ]);
   wallFg.classList.toggle('none', !fgSrc);
-  readWallBrightness();
-  readWallPalette();
-  applyClockTop();
-  placeClockFirst();
-  if (sdlg.open) settingsUI.refresh();
-  onShow?.();
+  if (!rise) {
+    readWallBrightness();
+    readWallPalette();
+    applyClockTop();
+    if (sdlg.open) settingsUI.refresh();
+    onShow?.();
+  }
   requestAnimationFrame(() => {
+    if (rise) {
+      replayClockEntrance();
+      save();
+      onShow?.();
+    }
     wallBg.classList.add('ready'); wallFg.classList.add('ready');
     ghosts.forEach((g) => g.classList.remove('ready'));
   });
-  await wait(first ? 0 : 950);
+  await wait(first ? 0 : 1100);
   ghosts.forEach((g) => g.remove());
   wallUrls.forEach(URL.revokeObjectURL);
   wallUrls = urls;
+}
+
+// Keep the clock you set on this picture. The next picture fades in, and its clock rises
+// the way it does when a new tab opens. Nothing else on the page moves.
+function useWallpaper(id) {
+  const p = profile();
+  if ((p.wallpaper || 'builtin') === id) return;
+  stashClock();
+  p.wallpaper = id;
+  applyWallpaper(null, { rise: true });
 }
 
 /* wallpaper settings */
@@ -2043,22 +2148,20 @@ async function renderWallGrid() {
         e.stopPropagation();
         if (!(await uiConfirm({ title: `Delete “${it.name}”?`, message: 'Modes using it switch back to Mountains.', confirmLabel: 'Delete wallpaper', danger: true }))) return;
         await deleteWallpaper(it.id);
-        for (const p of state.profiles) if (p.wallpaper === it.id) p.wallpaper = 'builtin';
+        for (const p of state.profiles) if (p.wallpaper === it.id) {
+          if (p.wallClocks) delete p.wallClocks[it.id];
+          p.wallpaper = 'builtin';
+        }
+        loadClock();
+        applyTypeStyle();
         save(); applyWallpaper();
         renderWallGrid();
       });
       b.append(x);
     }
     b.addEventListener('click', () => {
-      const p = profile();
-      if (p.wallpaper !== it.id && p.clock) delete p.clock.top; // a new wallpaper brings its own clock spot
-      // Each wallpaper comes with the clock fade it looks best with (built-ins, and ones made in the engine).
-      const fade = BUILTINS[it.id]?.clockFade ?? it.clockFade;
-      if (p.wallpaper !== it.id && fade != null) { state.settings.clockFade = fade; stashClock(); applyClockColor(); }
-      p.wallpaper = it.id;
-      save(); applyWallpaper();
-      if (sdlg.open) settingsUI.refresh();
-      grid.querySelectorAll('.wall-item').forEach((el) => el.setAttribute('aria-checked', String(el === b)));
+      useWallpaper(it.id);
+      grid.querySelectorAll('.wall-item').forEach((el) => el.setAttribute('aria-checked', String((profile().wallpaper || 'builtin') === it.id && el === b)));
     });
     grid.append(b);
   }
@@ -2083,10 +2186,7 @@ wallFile.addEventListener('change', async () => {
   try {
     const rec = await photoWallpaper(f);
     await putWallpaper(rec);
-    const p = profile();
-    if (p.clock) delete p.clock.top;
-    p.wallpaper = rec.id;
-    save(); applyWallpaper();
+    useWallpaper(rec.id);
   } catch {
     uiAlert({ title: 'Can’t use this image', message: 'Choose a JPG, PNG or WebP photo.' });
   }
@@ -2387,6 +2487,30 @@ async function renderContinue() {
   setTimeout(updateContinueEdges, 450); // after the cards' entrance animation
 }
 
+function dockTopWithoutWatch() {
+  if (continueEl.hidden) return dockStack.getBoundingClientRect().top;
+  continueEl.hidden = true;
+  const top = dockStack.getBoundingClientRect().top;
+  continueEl.hidden = false;
+  return top;
+}
+
+// Would the widgets still fit with Keep watching showing? Measured by showing a stand-in card for
+// a moment (and putting things back) in the same frame, so nothing flashes on screen.
+function roomForWatch() {
+  let top;
+  if (!continueEl.hidden) top = dockStack.getBoundingClientRect().top;
+  else {
+    const kids = [...continueRow.children];
+    continueEl.hidden = false;
+    continueRow.replaceChildren(watchCard(WATCH_SERVICES[0], { url: '#', title: ' ', position: 1, duration: 2, updatedAt: Date.now() }));
+    top = dockStack.getBoundingClientRect().top;
+    continueRow.replaceChildren(...kids);
+    continueEl.hidden = true;
+  }
+  return widgets.fitsAbove(top - 14); // same 14px gap as getBounds
+}
+
 function watchCard(svc, rec) {
   const pct = rec.position / rec.duration;
   const card = document.createElement('a');
@@ -2502,7 +2626,9 @@ const widgets = createWidgetLayer({
   },
   // Imaginary rounded rectangle: under the mode switcher, above the Keep watching cards and bar.
   // Left and right edges line up with the mode switcher and the night button.
-  getBounds: () => {
+  // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
+  // frame, so nothing flashes): the widget limit never counts its space.
+  getBounds: ({ noWatch = false } = {}) => {
     const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
     const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
@@ -2510,7 +2636,7 @@ const widgets = createWidgetLayer({
       left,
       right,
       top: topEl.getBoundingClientRect().bottom + 14,
-      bottom: dockStack.getBoundingClientRect().top - 14,
+      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
     };
   },
 });
@@ -2587,7 +2713,6 @@ async function boot() {
   refreshWeather();
   addGoogleFolder();
   setTimeout(() => showUpdate(), 1500); // after the page has settled
-  setTimeout(placeClockFirst, 1500);      // a wallpaper that never loads still gets its clock
 
   setTimeout(() => { booted = true; }, 600);
   // Notes opens from its tile, search or a folder via #notes.

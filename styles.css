@@ -36,7 +36,7 @@ button { font: inherit; color: inherit; }
   object-fit: cover; object-position: 50% 42%;
   pointer-events: none;
 }
-.wall { opacity: 0; transition: opacity .9s ease, filter .3s ease, transform .3s ease; }
+.wall { opacity: 0; transition: opacity 1.05s var(--ease), filter .3s ease, transform .3s ease; }
 /* Wallpaper blur (Settings → Wallpaper). The picture and its cut-out blur together, and
    grow a little so the soft edges a blur leaves stay off screen. */
 .wall { filter: blur(calc(var(--wall-blur, 0) * 1px)); transform: scale(calc(1 + var(--wall-blur, 0) * .006)); }
@@ -59,14 +59,12 @@ body.night .night-shade { opacity: 1; }
   position: fixed; left: 0; right: 0; top: var(--clock-top, 14vh); z-index: 1;
   display: flex; flex-direction: column; align-items: center;
   pointer-events: none;
-  /* Hidden until it's been placed for this wallpaper (body.clock-ready, see placeClockFirst in
-     app.js): its spot and size depend on the picture, so showing it earlier made it jump. */
-  opacity: 0;
+  animation: rise 1.4s var(--ease) both;
 }
-body.clock-ready .time { opacity: 1; animation: rise 1.4s var(--ease) both; }
-/* the date line keeps the same height when the weather appears in it */
-.date { min-height: 1.3em; }
 @keyframes rise { from { transform: translateY(9vh); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Wallpaper switches hide the clock for one frame so its new size and place aren't seen until the rise. */
+.time.clock-hold { animation: none !important; opacity: 0 !important; }
+.time.clock-hold > * { transition: none !important; }
 .date {
   font-weight: 500;
   font-size: calc(max(15px, var(--wall-h, 100vh) * .021) * var(--clock-scale, 1)); /* follows the wallpaper and Clock → Size */
@@ -108,8 +106,8 @@ body.clock-out .time > * { opacity: 0; translate: 0 12px; transition-duration: .
 body.clock-mini .time {
   top: 22px; height: 44px; z-index: 5;
   flex-direction: row; justify-content: center; align-items: center; gap: 7.5px;
+  animation: mini-in .5s var(--ease) both;
 }
-body.clock-ready.clock-mini .time { animation: mini-in .5s var(--ease) both; }
 @keyframes mini-in { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
 body.clock-mini .clock,
 body.clock-mini .date {
@@ -698,6 +696,7 @@ body.night .continue:hover :is(.continue-label, .watch-card) { opacity: 1; }
   position: relative; aspect-ratio: 16 / 10; border-radius: 11px; overflow: hidden;
   border: 0; padding: 0; cursor: pointer; background: rgba(255,255,255,.06);
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.08);
+  transition: box-shadow .35s var(--ease);
 }
 .wall-item img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s var(--ease); }
 .wall-item:hover img { transform: scale(1.05); }
@@ -966,7 +965,7 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
   pointer-events: auto; position: relative; flex: none;
   display: flex; flex-direction: column; overflow: hidden;
   width: calc(4 * var(--wu) + 3 * var(--wg));
-  height: calc(2 * var(--wu) + var(--wg));
+  height: calc(2 * var(--wu) + var(--wgy, var(--wg)));
   color: var(--text);
   background: rgba(8, 12, 14, .55);
   border: 1px solid rgba(255,255,255,.1);
@@ -1439,11 +1438,11 @@ dialog.settings .s-custom:has(.s-select) { display: flex !important; align-items
 .widget.fd-over { box-shadow: 0 0 0 2px rgba(255,255,255,.7), 0 18px 40px rgba(0,0,0,.35); }
 
 /* Four sizes, shared by every widget. Two 2×2 side by side make a 2×4, and 6×4 matches 4×4 in height. */
-.widget.size-2x2 { width: calc(2 * var(--wu) + var(--wg)); height: calc(2 * var(--wu) + var(--wg)); }
-.widget.size-4x2 { width: calc(4 * var(--wu) + 3 * var(--wg)); height: calc(2 * var(--wu) + var(--wg)); }
-.widget.size-2x4 { width: calc(2 * var(--wu) + var(--wg)); height: calc(4 * var(--wu) + 3 * var(--wg)); }
-.widget.size-4x4 { width: calc(4 * var(--wu) + 3 * var(--wg)); height: calc(4 * var(--wu) + 3 * var(--wg)); }
-.widget.size-6x4 { width: calc(6 * var(--wu) + 5 * var(--wg)); height: calc(4 * var(--wu) + 3 * var(--wg)); }
+.widget.size-2x2 { width: calc(2 * var(--wu) + var(--wg)); height: calc(2 * var(--wu) + var(--wgy, var(--wg))); }
+.widget.size-4x2 { width: calc(4 * var(--wu) + 3 * var(--wg)); height: calc(2 * var(--wu) + var(--wgy, var(--wg))); }
+.widget.size-2x4 { width: calc(2 * var(--wu) + var(--wg)); height: calc(4 * var(--wu) + 3 * var(--wgy, var(--wg))); }
+.widget.size-4x4 { width: calc(4 * var(--wu) + 3 * var(--wg)); height: calc(4 * var(--wu) + 3 * var(--wgy, var(--wg))); }
+.widget.size-6x4 { width: calc(6 * var(--wu) + 5 * var(--wg)); height: calc(4 * var(--wu) + 3 * var(--wgy, var(--wg))); }
 .widget.size-2x2 .w-head { padding: 12px 10px 4px 14px; gap: 6px; }
 .widget.size-2x2 .w-body { padding: 0 14px 14px; }
 .widget.size-2x2 .w-name, .widget.size-2x2.todo-widget .w-name { font-size: 14px; }
@@ -2256,7 +2255,7 @@ dialog.w-connect::backdrop { background: rgba(0, 8, 10, .3); }
 .widget.type-agenda.size-2x2 .ev-month { display: none; }
 .widget.type-agenda.size-4x2 .ev { --u: min(.62cqw, 1.5cqh); flex-direction: row; }
 .widget.type-agenda.size-4x2 .ev-week { width: 50%; display: flex; flex-direction: column; justify-content: center; }
-/* Edit beside the widget: wider when it holds a connection set-up */
+/* Settings beside the widget: wider when it holds a connection set-up */
 .w-menu.w-menu-edit { width: min(400px, calc(100vw - 16px)); }
 .w-menu .wcn-body { padding: 4px 0 6px; }
 .w-menu .wcn-body .wcn-actions { margin-top: 14px; }
@@ -2767,13 +2766,12 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 /* ---------- Gmail accounts: a stack like Gmail's inbox card (default look: white) ---------- */
 .widget.type-gaccounts .w-body { padding: 0 !important; overflow: hidden; } /* the stack runs edge to edge */
 .gm { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.gm-head { display: flex; align-items: center; gap: 9px; padding: 12px 16px 5px; flex: none; }
-.gm-logo { display: inline-grid; width: 24px; flex: none; }
-.gm-logo svg { width: 100%; height: auto; display: block; }
-.gm-title { flex: 1; font: 500 17px Inter, system-ui, sans-serif; letter-spacing: -.01em; }
-.gm-count { min-width: 22px; padding: 2px 8px; border-radius: 999px; text-align: center; font: 700 12.5px Inter, system-ui, sans-serif; color: #fff; background: #c5221f; }
-.gm-count:empty { display: none; }
-.gm-list { list-style: none; margin: 0; padding: 0 6px 6px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.gm-head { display: flex; align-items: center; gap: 11px; padding: 14px 16px 10px; flex: none; }
+.gm-logo { display: grid; place-items: center; width: 30px; height: 30px; flex: none; }
+.gm-logo svg { width: 30px; height: 30px; display: block; }
+.gm-title { flex: 1; font: 500 22px Inter, system-ui, sans-serif; letter-spacing: -.02em; }
+.gm-list { list-style: none; margin: 0; padding: 0 6px 6px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.gm-list::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .gm-list[hidden] { display: none; }
 .gm-item { position: relative; margin-bottom: 2px; }
 /* rounded rows: the hover sits inside the card like a pill, not edge to edge */
@@ -2786,6 +2784,9 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 .gm-mail { display: block; min-width: 0; font-size: 12px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gm-mail b { font-weight: 600; }
 .gm-mail span { opacity: .55; }
+.gm-list.gm-nodomain .gm-mail span { display: none; }
+/* Wide sizes (4 across) have room for a larger account name */
+.widget.size-4x2 .gm-mail, .widget.size-4x4 .gm-mail { font-size: 15px; }
 .gm-x {
   position: absolute; right: 6px; top: 50%; translate: 0 -50%; width: 24px; height: 24px; border: 0; padding: 0; border-radius: 50%;
   display: grid; place-items: center; background: none; color: inherit; cursor: pointer;
@@ -2801,7 +2802,6 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 /* Default: Gmail's own colours: a pale header over a white list */
 .widget.type-gaccounts.theme-own { background: #fff; color: #1f1f1f; border-color: rgba(0,0,0,.06); box-shadow: 0 14px 36px rgba(0,0,0,.22); }
 .type-gaccounts.theme-own .gm-title { color: #5f6368; }
-.type-gaccounts.theme-own .gm-list { scrollbar-color: rgba(0,0,0,.2) transparent; }
 .fd-grid[hidden] { display: none; }
 
 /* ---------- "A new version is out" (app.js → showUpdate) ---------- */

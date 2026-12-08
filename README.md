@@ -13,6 +13,21 @@
 
 <p align="center"><img src="assets/screenshot.jpg" width="820" alt="BetterTab: a large clock sitting behind rolling hills at dusk, with a search bar and a small dock of apps below"></p>
 
+<p align="center">
+  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab-v1.zip"><img src="https://img.shields.io/badge/Download-BetterTab%20v1-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab v1"></a>
+</p>
+
+<p align="center"><b>Set up in about a minute:</b></p>
+
+<p align="center">
+  1. Unzip the download and keep the <code>BetterTab</code> folder somewhere it can stay<br>
+  2. Open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right)<br>
+  3. Click <b>Load unpacked</b> and choose the <code>BetterTab</code> folder<br>
+  4. Open a new tab and choose <b>Keep it</b> if Chrome asks
+</p>
+
+<p align="center"><sub>Full steps, other browsers and updating: <a href="#install-in-chrome">Install in Chrome</a></sub></p>
+
 ---
 
 ## Why BetterTab
@@ -71,8 +86,8 @@ A few ideas guide every decision:
 
 BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes about a minute.
 
-1. **Download it.** Go to the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest) and download `BetterTab-v1.zip` (or click **Code → Download ZIP** on this page).
-2. **Unzip it** somewhere it can stay, for example your Documents folder. Chrome loads the extension from this folder, so don't delete or move it afterwards.
+1. **Download it.** Click **[Download BetterTab v1](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab-v1.zip)**, or get `BetterTab-v1.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
+2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
 3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode** with the switch in the top-right corner.
 5. **Click "Load unpacked"** (top left) and choose the unzipped folder: the one that contains `manifest.json`.

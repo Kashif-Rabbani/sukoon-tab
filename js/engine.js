@@ -564,9 +564,9 @@ $('#saveBtn').addEventListener('click', async () => {
     const mode = state?.profiles?.find((p) => p.id === state.activeProfile);
     if (mode) {
       mode.wallpaper = id;            // wallpapers are per mode (Chill / Work)
-      // The clock's colour and fade belong to the mode too (see CLOCK_KEYS in app.js).
-      const look = { clockColor, clockCustom, clockFade: +$('#clockFade').value };
-      mode.clock = { ...mode.clock, ...look };
+      // Colour, fade and position stay with this wallpaper (see wallClocks in app.js).
+      const look = { clockColor, clockCustom, clockFade: +$('#clockFade').value, top: +$('#clockTop').value };
+      mode.wallClocks = { ...(mode.wallClocks || {}), [id]: { ...(mode.wallClocks?.[id] || {}), ...look } };
       Object.assign(state.settings, look);
       await store.set({ state });
     }

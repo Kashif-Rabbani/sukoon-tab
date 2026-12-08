@@ -33,6 +33,16 @@ const nameShown = (w) => {
 export const WIDGET_SIZES = [['2x2', '2×2'], ['2x4', '2×4'], ['4x2', '4×2'], ['4x4', '4×4']];
 const LEGACY_SIZE = { s: '2x2', m: '4x2', l: '4x4', xl: '4x4', '6x4': '4x4' }; // 6×4 is gone: 4×4 is the largest
 const CELLS = { '2x2': [2, 2], '2x4': [2, 4], '4x2': [4, 2], '4x4': [4, 4], '6x4': [6, 4] }; // [across, down]
+// Laptop screens (MacBook Air 13", MacBook Pro 14", most 13–14" laptops: under 1600 points wide)
+// get a fixed 14 columns, so widgets aren't squeezed. Wider screens fit as many as before.
+const LAPTOP_W = 1600;
+const LAPTOP_COLS = 14;
+// Widget space per mode is capped at the whole widget area of this screen with Keep watching
+// off (see capacity()). Keep watching never counts against it: when it's on, it only takes rows
+// from the bottom, and it can't be turned on while widgets fill those rows.
+const FULL_TEXT = 'Widget space is full. Remove a widget to add another';
+const cellCount = (w) => { const [a, d] = CELLS[w.size] || CELLS['4x2']; return a * d; };
+const usedCells = (list, except) => list.reduce((n, x) => n + (x === except ? 0 : cellCount(x)), 0);
 // The sizes a widget type offers (optional `sizes` on its entry), in WIDGET_SIZES order.
 const sizesOf = (type) => WIDGET_SIZES.filter(([id]) => (WIDGET_TYPES[type]?.sizes ? WIDGET_TYPES[type].sizes.includes(id) : id !== '2x4'));
 function applySize(w) {
@@ -731,7 +741,7 @@ WIDGET_TYPES.pinterest = {
     { label: 'Titles', title: 'Always show pin titles (otherwise on hover)', get: () => !!w.data.titles, set: (v) => { w.data.titles = v; } },
     { label: 'Source', title: 'Which account or board each pin is from', get: () => !!w.data.showSource, set: (v) => { w.data.showSource = v; } },
   ],
-  // Right-click → Edit, or the button in the widget.
+  // Right-click → Settings, or the button in the widget.
   connect: {
     title: 'Connect Pinterest',
     render(box, w, { changed, redraw, close }) {
@@ -1014,7 +1024,7 @@ function fmtHrs(min) {
 
 export function createWidgetLayer({ layer, getList, save, getBounds, getSettings, apps, modes }) {
   // The area widgets may occupy: below the mode switcher, above the cards and bar.
-  const bounds = () => (getBounds ? getBounds() : { left: 8, top: 8, right: innerWidth - 8, bottom: innerHeight - 8 });
+  const bounds = (opts) => (getBounds ? getBounds(opts) : { left: 8, top: 8, right: innerWidth - 8, bottom: innerHeight - 8 });
   function clampTo(x, y, w, h) {
     const b = bounds();
     return {
@@ -1044,8 +1054,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   hbar.className = 'w-hbar';
   hbar.innerHTML = '<span></span>';
   layer.append(hbar);
-  function grid() {
-    const b = bounds();
+  // Columns and the full-screen cell size for widget-area bounds b, and how many rows fit.
+  function measure(b) {
     const viewW = b.right - b.left;
     const chrome = Math.max(0, outerHeight - innerHeight);
     const fullW = Math.max(innerWidth, screen.availWidth || innerWidth);
@@ -1054,11 +1064,49 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const height = (b.bottom - b.top) + (fullH - innerHeight);
     // Start from a 2×2 about a fifth of the screen tall, then grow the cells a little
     // so the columns fill the full width exactly, edge to edge with the top buttons.
+    // Laptop screens use a fixed 14 columns instead (see LAPTOP_COLS).
     const small = Math.min(212, Math.max(150, fullH * 0.2));
     const ratio = 2 / 9; // gap ÷ cell, so the gap is a tenth of a 2×2
-    const fitAcross = Math.max(2, Math.floor((width / (small * 0.45) + ratio) / (1 + ratio)));
+    const fitAcross = fullW < LAPTOP_W ? LAPTOP_COLS
+      : Math.max(LAPTOP_COLS, Math.floor((width / (small * 0.45) + ratio) / (1 + ratio)));
     const fullUnit = width / (fitAcross + (fitAcross - 1) * ratio);
     const fullPitch = fullUnit * (1 + ratio);
+    let rows = Math.floor((height + fullUnit * ratio) / fullPitch);
+    let unit = fullUnit, ratioY = ratio;
+    // Every widget is 2 or 4 cells tall, so an odd last row stays empty. When one more row nearly
+    // fits, tighten the gaps between rows (and the cells by at most 7%) to make it fit instead:
+    // e.g. a MacBook Air 13" gets 6 rows (three rows of 2×2s) rather than 5.
+    if (rows % 2 === 1) {
+      const n = rows + 1, tight = ratio * 0.6;
+      const u = Math.min(fullUnit, height / (n + (n - 1) * tight));
+      if (u >= fullUnit * 0.93) { rows = n; unit = u; ratioY = (height - n * u) / ((n - 1) * u); }
+    }
+    // Columns still fill the full width edge to edge.
+    const ratioX = (width - fitAcross * unit) / ((fitAcross - 1) * unit);
+    return { viewW, ratioX, ratioY, fitAcross, fullUnit: unit, rows };
+  }
+  // Can the placed widgets all fit on an across × down grid, placed the way renderGrid does?
+  function packs(across, down) {
+    const g = { across, down };
+    const placed = [];
+    const order = getList().filter((x) => x.gx != null).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    for (const w of order) {
+      const [cw, ch] = cellsOf(w);
+      const taken = takenBy(placed);
+      const p = fitsAt(g, taken, w.gx, w.gy, cw, ch) ? { x: w.gx, y: w.gy } : nearestSpot(g, taken, w.gx, w.gy, cw, ch);
+      if (!p) return false;
+      placed.push({ gx: p.x, gy: p.y, size: w.size });
+    }
+    return true;
+  }
+  // How many cells the widget area holds on this screen, as if Keep watching were off.
+  function capacity() {
+    const m = measure(bounds({ noWatch: true }));
+    return m.fitAcross * Math.max(2, m.rows);
+  }
+  function grid() {
+    const b = bounds();
+    const { viewW, ratioX, ratioY, fitAcross, fullUnit, rows } = measure(b);
     // Never smaller than the widgets already placed (e.g. after moving to a smaller screen),
     // so nothing is pushed on top of anything else; the extra just scrolls.
     let needX = 0, needY = 0;
@@ -1067,18 +1115,22 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       const [cw, ch] = cellsOf(x);
       needX = Math.max(needX, x.gx + cw); needY = Math.max(needY, x.gy + ch);
     }
-    const across = Math.max(fitAcross, Math.min(needX, fitAcross * 2));
-    const down = Math.max(2, Math.floor((height + fullUnit * ratio) / fullPitch), needY);
+    const down = Math.max(2, rows, needY);
+    // Widgets placed on a wider grid (another screen, or before laptops got 14 columns) move in
+    // to fit when they can; only when they can't does the grid stay wider and scroll sideways.
+    const across = needX <= fitAcross || packs(fitAcross, down) ? fitAcross
+      : Math.max(fitAcross, Math.min(needX, fitAcross * 2));
     // A smaller window shrinks the whole grid to fit, both ways, keeping every widget's spot.
     // Only once a 2×2 would drop below ~140px does it stop shrinking and get cut off instead.
-    const fitW = viewW / (across + (across - 1) * ratio);
-    const fitH = (b.bottom - b.top) / (down + (down - 1) * ratio);
-    const MIN = 140 / (2 + ratio);
+    const fitW = viewW / (across + (across - 1) * ratioX);
+    const fitH = (b.bottom - b.top) / (down + (down - 1) * ratioY);
+    const MIN = 140 / (2 + ratioX);
     const unit = Math.max(Math.min(fullUnit, fitW, fitH), Math.min(fullUnit, MIN));
-    const gap = unit * ratio;
+    const gap = unit * ratioX, gapY = unit * ratioY; // between columns, between rows
     layer.style.setProperty('--wu', unit + 'px');
     layer.style.setProperty('--wg', gap + 'px');
-    const pitch = unit + gap;
+    layer.style.setProperty('--wgy', gapY + 'px');
+    const pitch = unit + gap, pitchY = unit + gapY;
     const canvasW = across * pitch - gap;
     const maxX = canvasW - viewW > 1 ? Math.round(canvasW - viewW) : 0;
     scrollX = Math.min(Math.max(0, scrollX), maxX);
@@ -1086,11 +1138,11 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const left = b.left - scrollX + Math.max(0, (viewW - canvasW) / 2);
     // When it scrolls sideways, the widgets end a little higher to make room for the scrollbar.
     view = { left: b.left, right: b.right, bottom: b.bottom - (maxX > 0 ? 24 : 0), maxX, canvasW, viewW };
-    const g = { across, down, left, top: b.top, pitch, unit, gap };
-    const key = `${across}:${down}:${left}:${b.top}:${pitch}`;
+    const g = { across, down, left, top: b.top, pitch, pitchY, unit, gap, gapY };
+    const key = `${across}:${down}:${left}:${b.top}:${pitch}:${pitchY}`;
     if (key !== gridKey) {
       gridKey = key;
-      cellsEl.style.cssText = `left:${left}px;top:${b.top}px;grid-template-columns:repeat(${across},${unit}px);grid-auto-rows:${unit}px;gap:${gap}px`;
+      cellsEl.style.cssText = `left:${left}px;top:${b.top}px;grid-template-columns:repeat(${across},${unit}px);grid-auto-rows:${unit}px;gap:${gapY}px ${gap}px`;
       cellsEl.innerHTML = '<span></span>'.repeat(across * down);
       Object.assign(layer.querySelector('.w-zone').style, {
         left: b.left + 'px', top: b.top + 'px', width: viewW + 'px', height: (b.bottom - b.top) + 'px',
@@ -1213,7 +1265,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (w.gx != null) return { x: w.gx, y: w.gy };
     if (w.dock === 'left') return { x: 0, y: 0 };
     if (w.dock === 'right') return { x: g.across - cw, y: 0 };
-    return { x: Math.round(((w.x ?? 0.7) * innerWidth - g.left) / g.pitch), y: Math.round(((w.y ?? 0.2) * innerHeight - g.top) / g.pitch) };
+    return { x: Math.round(((w.x ?? 0.7) * innerWidth - g.left) / g.pitch), y: Math.round(((w.y ?? 0.2) * innerHeight - g.top) / g.pitchY) };
   }
   function spotFor(g, w, size = w.size) {
     const [cw, ch] = cellsOf(w, size);
@@ -1221,7 +1273,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const want = wantOf(g, w, cw);
     return fitsAt(g, taken, want.x, want.y, cw, ch) ? want : nearestSpot(g, taken, want.x, want.y, cw, ch);
   }
-  const cellPx = (g, p) => ({ x: g.left + p.x * g.pitch, y: g.top + p.y * g.pitch });
+  const cellPx = (g, p) => ({ x: g.left + p.x * g.pitch, y: g.top + p.y * g.pitchY });
   // App folder: how many apps fit, and the next size up when it's full.
   const FOLDER_SIZES = ['2x2', '4x2', '4x4'];
   const folderCols = (size) => (size === '6x4' ? 6 : size === '2x2' || size === '2x4' ? 2 : 4);
@@ -1239,6 +1291,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   // Size changes from the gear menu. False when the bigger size has no room.
   function resizeTo(w, size) {
+    if (usedCells(getList(), w) + cellCount({ size }) > Math.max(capacity(), usedCells(getList()))) { showNoRoom(FULL_TEXT); return false; }
     if (!gridOn()) { w.size = size; return true; }
     const g = grid();
     const p = spotFor(g, w, size);
@@ -1263,12 +1316,12 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     type.mount(el.querySelector('.w-body'), w, {
       save, settings: getSettings, apps,
       setCount: (t) => { count.textContent = t; },
-      openSettings: () => openConnect(w), // empty states ('Choose cities' etc.) open Edit
+      openSettings: () => openConnect(w), // empty states ('Choose cities' etc.) open Settings
       folderCap, folderCols, folderRows, fitFolder: (n) => fitFolder(w, n),
       openPicker: (at) => openPicker(w, at),
       refresh: () => refresh(w),
       connect: () => openConnect(w),
-      // 'Edit' from inside a widget (e.g. an empty world clock's 'Choose cities')
+      // 'Settings' from inside a widget (e.g. an empty world clock's 'Choose cities')
     });
     enableDrag(el, w);
     return el;
@@ -1298,18 +1351,18 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   const menu = document.createElement('div');
   menu.className = 'menu w-menu';
   menu.setAttribute('role', 'dialog');
-  menu.setAttribute('aria-label', 'Widget settings');
+  menu.setAttribute('aria-label', 'Appearance');
   menu.hidden = true;
   document.body.append(menu);
   let menuFor = null;
-  /* ---------- Edit (what the widget shows) and Settings… (how it looks) ---------- */
-  // Both open beside the widget. Edit is wider when it needs to be (connecting a calendar, Pinterest).
-  // A type with `connect: { title, render(box, w, { done, close, changed, redraw }) }` shows that first in Edit.
+  /* ---------- Settings (what the widget shows) and Appearance (how it looks) ---------- */
+  // Both open beside the widget. Settings is wider when it needs to be (connecting a calendar, Pinterest).
+  // A type with `connect: { title, render(box, w, { done, close, changed, redraw }) }` shows that first in Settings.
   let menuMode = 'settings';
   const canEdit = (type) => !!(type?.connect || type?.settings || type?.editFocus);
   function openConnect(w, at = null) {
     const type = WIDGET_TYPES[w.type];
-    // Nothing to set: Edit just puts you in the widget (e.g. a sticky note's text).
+    // Nothing to set: Settings just puts you in the widget (e.g. a sticky note's text).
     if (!type?.connect && !type?.settings) {
       closeMenu();
       mounted.get(w.id)?.querySelector(type?.editFocus || 'textarea, input')?.focus();
@@ -1387,6 +1440,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const own = type.settings?.(w, { apps, openPicker: () => openPicker(w), fitFolder: (n) => fitFolder(w, n) }) || [];
     const sizes = type.dynamicSize && w.data.compact ? [] : sizesOf(w.type); // a compact folder is always 2×2
     if (menuMode === 'edit') return drawEdit(w, type, own);
+    menu.setAttribute('aria-label', 'Appearance');
     const rows = [
       ...(sizes.length > 1 ? [{
         label: 'Size', choice: sizes, redraw: true, get: () => w.size,
@@ -1409,7 +1463,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     head.className = 'w-menu-head';
     head.innerHTML = `<span class="w-menu-icon">${type.icon}</span><div class="w-menu-titles"><div class="w-menu-title"></div><div class="w-menu-kind"></div></div>`;
     head.querySelector('.w-menu-title').textContent = w.data.title || type.name;
-    head.querySelector('.w-menu-kind').textContent = w.data.title && w.data.title !== type.name ? type.name : 'Widget settings';
+    head.querySelector('.w-menu-kind').textContent = w.data.title && w.data.title !== type.name ? type.name : 'Appearance';
     menu.append(head);
     for (const it of rows) menu.append(menuRow(w, it));
     const foot = menuRow(w, { actions: [{ label: 'Remove widget', danger: true, run: () => remove(w), keepClosed: true }] });
@@ -1421,7 +1475,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     menu.innerHTML = '';
     const head = document.createElement('div');
     head.className = 'w-menu-head';
-    head.innerHTML = `<span class="w-menu-icon">${type.icon}</span><div class="w-menu-titles"><div class="w-menu-title"></div><div class="w-menu-kind">Edit</div></div>`;
+    menu.setAttribute('aria-label', 'Settings');
+    head.innerHTML = `<span class="w-menu-icon">${type.icon}</span><div class="w-menu-titles"><div class="w-menu-title"></div><div class="w-menu-kind">Settings</div></div>`;
     head.querySelector('.w-menu-title').textContent = type.connect?.title || w.data.title || type.name;
     menu.append(head);
     if (type.connect) {
@@ -1859,7 +1914,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     let target = snapping && w.gx != null && fitsAt(g, taken, w.gx, w.gy, cw, ch) ? { x: w.gx, y: w.gy } : null;
     if (snapping) {
       slot.style.width = (cw * g.pitch - g.gap) + 'px';
-      slot.style.height = (ch * g.pitch - g.gap) + 'px';
+      slot.style.height = (ch * g.pitchY - g.gapY) + 'px';
     }
     showZones(true);
 
@@ -1870,7 +1925,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       el.style.top = p.y + 'px';
       if (!snapping) return;
       const x = Math.round((p.x - g.left) / g.pitch);
-      const y = Math.round((p.y - g.top) / g.pitch);
+      const y = Math.round((p.y - g.top) / g.pitchY);
       target = fitsAt(g, taken, x, y, cw, ch) ? { x, y } : nearestSpot(g, taken, x, y, cw, ch);
       cellsEl.style.setProperty('--mx', ev.clientX - g.left + 'px');
       cellsEl.style.setProperty('--my', ev.clientY - g.top + 'px');
@@ -1900,7 +1955,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
         w.x = from.left / innerWidth;
         w.y = from.top / innerHeight;
         w.gx = Math.max(0, Math.round((from.left - g.left) / g.pitch));
-        w.gy = Math.max(0, Math.round((from.top - g.top) / g.pitch));
+        w.gy = Math.max(0, Math.round((from.top - g.top) / g.pitchY));
         save();
       } else if (target) {
         const at = cellPx(g, target);
@@ -1959,8 +2014,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       + colors.map(([c, name]) => `<button type="button" role="radio" data-act="color" data-color="${c}" title="${name}" aria-label="${name}" aria-checked="${(w.data.color || colors[0][0]) === c}" style="--sw:${c}"></button>`).join('')
       + '</div><hr>' : '';
     ctxMenu.innerHTML = swatches + (folderFull ? '<button type="button" role="menuitem" data-act="add-app">Add app</button><hr>' : '')
-      + (canEdit(WIDGET_TYPES[w.type]) ? '<button type="button" role="menuitem" data-act="edit">Edit</button>' : '')
-      + '<button type="button" role="menuitem" data-act="settings">Settings…</button>' + moveItem
+      + (canEdit(WIDGET_TYPES[w.type]) ? '<button type="button" role="menuitem" data-act="edit">Settings</button>' : '')
+      + '<button type="button" role="menuitem" data-act="settings">Appearance</button>' + moveItem
       + '<hr><button type="button" role="menuitem" data-act="remove" class="danger">Remove widget</button>';
     if (others.length === 1) ctxMenu.querySelector('[data-act="mode"]').textContent = `Move to ${others[0].name}`;
     ctxMenu.hidden = false;
@@ -2011,6 +2066,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const target = modes?.listOf(modeId);
     const name = modes?.others().find((m) => m.id === modeId)?.name || 'that mode';
     if (!target) return;
+    if (usedCells(target) + cellCount(w) > capacity()) return showNoRoom(`${name} has no widget space left`);
     const g = grid();
     const [cw, ch] = cellsOf(w);
     const taken = takenBy(target);
@@ -2035,6 +2091,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (spec.size) w.size = spec.size;
     if (spec.hideName) w.showName = false;
     applySize(w);
+    if (usedCells(list) + cellCount(w) > capacity()) return showNoRoom(FULL_TEXT);
     const g = grid();
     const [cw, ch] = cellsOf(w);
     const visRight = Math.min(g.across, Math.floor((scrollX + view.viewW + g.gap) / g.pitch));
@@ -2050,6 +2107,19 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     el?.querySelector('input')?.focus();
   }
 
-  return { render, add, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
+  // Would every widget still fit if the widget area ended at `bottom` (px from the top)?
+  // Used before turning on Keep watching, which takes room from the bottom of the area.
+  function fitsAbove(bottom) {
+    const list = getList();
+    if (!list.length) return true;
+    if (!gridOn()) {
+      for (const el of mounted.values()) if (el.isConnected && el.getBoundingClientRect().bottom > bottom + 1) return false;
+      return true;
+    }
+    const { rows } = measure({ ...bounds(), bottom });
+    return list.every((w) => w.gx == null || w.gy + cellsOf(w)[1] <= Math.max(2, rows));
+  }
+
+  return { render, add, fitsAbove, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
 }
 
