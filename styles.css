@@ -2458,6 +2458,7 @@ dialog.settings .s-off { opacity: .35; filter: saturate(.4); }
   transition: transform .2s var(--ease), box-shadow .2s;
 }
 .cc-swatch:hover { transform: scale(1.1); }
+.cc-auto { font: 700 12px/1 Inter, system-ui, sans-serif; color: rgba(20,22,24,.72); }
 .cc-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px rgba(20,22,24,.9), 0 0 0 4px #fff; }
 .cc-swatch:focus-visible, .cc-custom:focus-within { outline: 2px solid #fff; outline-offset: 3px; }
 /* the 6th: your own colour in a thin rainbow ring; opens the colour picker */
@@ -3025,8 +3026,10 @@ body.view-groups .tab-board { flex: 1; min-height: 0; width: 100%; margin: 0; }
 body.view-groups .tb-row { flex: 1; min-height: 0; max-height: none; }
 body.view-groups .tb-row .tg-card { max-height: min(44vh, 560px); }
 /* A smaller clock, high enough to clear the board on any picture */
-body.view-groups { --clock-small: calc(max(90px, var(--wall-h, 100vh) * .17) * var(--clock-scale, 1)); }
-body.view-groups .time { top: min(var(--clock-top, 14vh), 12vh); }
+/* Sized and placed from the picture, but never bigger than the space above the board or above the
+   window's top: a square or tall photo on a wide screen is cropped much taller than the window. */
+body.view-groups { --clock-small: min(calc(max(90px, min(var(--wall-h, 100vh), 130vh) * .17) * var(--clock-scale, 1)), 24vh); }
+body.view-groups .time { top: clamp(2vh, var(--clock-top, 14vh), 12vh); }
 
 /* "This computer", compact (4×2): the ring, the numbers, the awake/resting bar and the button */
 .widget.size-4x2 .tb-stats-w .tb-hist,

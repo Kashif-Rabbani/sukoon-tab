@@ -12,7 +12,7 @@ import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { setClock24 } from './timefmt.js';
 import { openTabGroups, tabGroupsAvailable, mountTabBoard } from './tabgroups.js';
 import { sweep as sukoonSweep, DEFAULT_MINUTES as SUKOON_MINUTES, DEFAULT_SITES as SUKOON_SITES } from './sukoon.js';
-import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
+import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES, autoTint } from './palette.js';
 import {
   listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, clearWallpapers,
 } from './wallstore.js';
@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS = {
   clockStyle: 'glass',     // 'glass' (Apple-style frosted numerals) | 'classic' (tall Oswald)
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
-  clockColor: 'default', // 'default' (white, or dark on a light wallpaper) | 'white' | 'dark' | 'w0'–'w4' | 'custom'
+  clockColor: 'default', // 'default' = Auto (a tint from the wallpaper, or dark on a light one) | 'white' | 'dark' | 'w0'–'w4' | 'custom'
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
@@ -1828,17 +1828,20 @@ function readWallPalette() {
   if (sdlg.open) settingsUI.refresh();
 }
 
-/** The clock's colour: Default (the usual soft white), Dark, a wallpaper colour, or your own. */
+/** The clock's colour: Auto, White, Dark, a wallpaper colour, or your own. */
 function clockFill() {
-  return clockFillFor(state.settings.clockColor || 'default', wallPalette, state.settings.clockCustom);
+  const c = state.settings.clockColor || 'default';
+  if (c === 'default') return autoTint(wallPalette); // Auto: re-picked on every wallpaper
+  return clockFillFor(c, wallPalette, state.settings.clockCustom);
 }
-/** The colour actually showing: 'white', 'dark', or a colour choice ('w0'–'w4', 'custom').
-    Default follows the wallpaper (dark on a light one). The small clock is only ever white or dark. */
+/** The colour actually showing: 'white', 'dark', or a colour choice ('default' = Auto tint, 'w0'–'w4', 'custom').
+    Auto follows the wallpaper: dark on a light one, else a soft tint of it. The small clock is only ever white or dark. */
 function clockTone() {
   const c = state.settings.clockColor || 'default';
   const lightWall = document.body.classList.contains('wall-light-top');
   if (c === 'white' || c === 'dark') return c;
-  if (c === 'default' || state.settings.clockMini) return lightWall ? 'dark' : 'white';
+  if (state.settings.clockMini) return lightWall ? 'dark' : 'white';
+  if (c === 'default' && lightWall) return 'dark';
   return c;
 }
 function applyClockColor() {
@@ -1855,25 +1858,22 @@ function applyClockColor() {
 function renderClockColors(el) {
   const st = state.settings;
   const opts = [
+    { id: 'default', label: 'Auto: follows the wallpaper', bg: swatchBg(autoTint(wallPalette)), auto: true },
     ...BASE_SWATCHES,
     ...wallPalette.map((c, i) => ({ id: 'w' + i, label: `From the wallpaper (${c})`, bg: swatchBg(c) })),
   ];
   const mini = !!st.clockMini;
-  el.innerHTML = `<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">${mini ? 'White or dark in the top bar' : 'Five picked from your wallpaper, or choose your own'}</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>`;
+  el.innerHTML = `<div class="s-label"><div class="s-title">Colour</div><div class="s-hint">${mini ? 'White or dark in the top bar' : 'Auto follows each wallpaper, or pick one'}</div></div><div class="cc-row" role="radiogroup" aria-label="Clock colour"></div>`;
   const row = el.querySelector('.cc-row');
   // The swatch that's showing is the one ticked, so a clock that turned dark on a light wallpaper shows Dark.
-  const mark = () => { const t = clockTone(); row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === t))); };
-  const pick = (id) => {
-    // White or Dark matching what the wallpaper picks anyway stays automatic, so it keeps following the wallpaper.
-    const auto = document.body.classList.contains('wall-light-top') ? 'dark' : 'white';
-    st.clockColor = (id === 'white' || id === 'dark') && id === auto ? 'default' : id;
-    applyClockColor(); save(); mark();
-  };
+  const mark = () => { const t = mini ? clockTone() : st.clockColor || 'default'; row.querySelectorAll('.cc-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.id === t))); };
+  const pick = (id) => { st.clockColor = id; applyClockColor(); save(); mark(); };
   for (const o of opts) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'cc-swatch'; b.dataset.id = o.id; b.title = o.label;
     b.setAttribute('role', 'radio'); b.setAttribute('aria-label', o.label);
     b.style.background = o.bg;
+    if (o.auto) { b.classList.add('cc-auto'); b.textContent = 'A'; }
     b.addEventListener('click', () => pick(o.id));
     // the small clock in the top bar is only white or dark
     if (mini && o.id !== 'white' && o.id !== 'dark') { b.disabled = true; b.classList.add('off'); }

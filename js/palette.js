@@ -53,6 +53,15 @@ export function hslToRgb(h, sat, l) {
 }
 
 
+/** Auto: the wallpaper's leading colour as a soft, readable tint (light, gently saturated). */
+export function autoTint(palette) {
+  const hex = palette[0];
+  if (!hex) return '#f2f4f5';
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [h, sat] = rgbToHsl(r, g, b);
+  return '#' + hslToRgb(h, Math.min(0.75, sat), 0.86).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
+
 /** A swatch drawn like the clock: lighter at the top, deeper at the bottom. */
 export const swatchBg = (c) => `linear-gradient(to bottom, color-mix(in srgb, ${c} 55%, #fff), ${c} 60%, color-mix(in srgb, ${c} 78%, #000))`;
 /** Default and Dark, the two choices before the wallpaper's five. */
