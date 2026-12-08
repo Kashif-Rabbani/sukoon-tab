@@ -517,7 +517,6 @@ dialog label.row { color: var(--text); font-size: 14px; cursor: pointer; }
 .toggle:checked::after { transform: translateX(18px); }
 .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.advanced { animation: pop .2s var(--ease); }
 .slider-row { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 0; }
 .slider-row output {
   min-width: 34px; text-align: center;
@@ -556,16 +555,43 @@ body.tuning dialog.settings::backdrop { background: transparent; }
 body.tuning dialog.settings { background: rgba(18, 30, 34, .55); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .sheet-head h2 { margin: 0; }
-dialog label.adv-mini {
-  display: inline-flex; align-items: center; gap: 10px; margin: 0;
-  font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer;
+.slider-row output {
+  min-width: 34px; text-align: center;
+  font-size: 15px; font-weight: 600;
+  padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.1);
 }
-.adv-label {
-  margin: 24px 0 -4px; padding-top: 16px;
-  border-top: 1px solid rgba(255,255,255,.1);
-  font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-  color: rgba(255,255,255,.6);
+input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; height: 44px; margin: 0 0 8px;
+  padding: 0 14px;
+  background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.06); border-top: 0;
+  border-radius: 0 0 14px 14px;
+  cursor: pointer;
 }
+input[type=range]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px;
+  background: linear-gradient(to right, rgba(255,255,255,.9) var(--fill, 50%), rgba(255,255,255,.16) var(--fill, 50%));
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 20px; height: 20px; border-radius: 50%; margin-top: -7px;
+  background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35);
+}
+input[type=range]:focus-visible { outline: none; }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(159,227,232,.6); }
+dialog label.field { margin-bottom: 10px; }
+
+/* settings: side panel so the clock stays visible while tuning */
+dialog.settings {
+  margin: 24px 24px 24px auto;
+  max-height: calc(100vh - 48px);
+}
+dialog.settings::backdrop { background: rgba(0, 8, 10, .18); backdrop-filter: none; }
+body.tuning dialog.settings::backdrop { background: transparent; }
+body.tuning dialog.settings { background: rgba(18, 30, 34, .55); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.sheet-head h2 { margin: 0; }
 .slider-row output { min-width: 52px; }
 
 /* ---------- keep watching ---------- */
@@ -723,35 +749,14 @@ body.night .continue:hover :is(.continue-label, .watch-card) { opacity: 1; }
 }
 .wall-add:hover { background: rgba(255,255,255,.09); }
 .wall-add:disabled { opacity: .45; cursor: default; }
-.engine-row { align-items: flex-start; }
-.engine-actions { display: flex; gap: 6px; flex: none; }
-.engine-actions .btn { padding: 8px 12px; font-size: 13px; }
-.engine-progress { height: 6px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; margin-top: 9px; }
-.engine-progress span { display: block; height: 100%; width: 0; background: rgba(255,255,255,.9); transition: width .2s; }
-
-/* ---------- 3D Wallpaper Engine overlay ---------- */
-.engine-overlay {
-  position: fixed; inset: 0; z-index: 40;
-  background: rgba(4, 8, 10, .5);
-  backdrop-filter: blur(30px) saturate(150%);
-  animation: fadeIn .25s var(--ease);
-}
 @keyframes fadeIn { from { opacity: 0; } }
-.engine-overlay iframe {
-  position: absolute; inset: 20px;
-  width: calc(100% - 40px); height: calc(100% - 40px);
-  border: 0; border-radius: 22px;
-  background: transparent;
-  box-shadow: 0 30px 90px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.1);
-  animation: pop .3s var(--ease);
-}
 
 /* =====================================================================
    Settings panel — same frosted glass as the app bar, a shade darker.
    No fixed colour: it takes its tint from the wallpaper behind it.
    ===================================================================== */
 dialog.settings {
-  position: fixed; inset: 16px 16px auto auto; z-index: 35; /* above the bar, below the engine overlay */
+  position: fixed; inset: 16px 16px auto auto; z-index: 35; /* above the bar */
   margin: 0; padding: 0;
   width: min(400px, calc(100vw - 32px)); height: auto; max-height: calc(100vh - 32px);
   display: flex; flex-direction: column;
@@ -779,7 +784,6 @@ dialog.settings.in { transform: none; opacity: 1; }
   padding: 18px 16px 12px 20px;
 }
 .sp-head h2 { margin: 0; flex: 1; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
-dialog.settings label.adv-mini { display: inline-flex; align-items: center; gap: 9px; margin: 0; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.62); cursor: pointer; }
 .sp-close {
   width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer; flex: none;
   display: grid; place-items: center; color: rgba(255,255,255,.75);
@@ -849,17 +853,6 @@ dialog.settings .s-input:focus { border-color: rgba(255,255,255,.45); background
 .btn.sm { padding: 7px 12px; font-size: 13px; border-radius: 9px; }
 dialog.settings label.btn { margin: 0; color: #fff; font-size: 13px; }
 
-/* advanced items live inside their sections, hidden until Advanced is on */
-dialog.settings .adv { display: none !important; }
-dialog.settings.show-adv .adv { display: revert !important; }
-dialog.settings.show-adv .s-row.adv:not(.s-slider):not(.s-custom) { display: flex !important; }
-dialog.settings.show-adv .s-slider.adv { display: grid !important; }
-dialog.settings.show-adv .s-custom.adv, dialog.settings.show-adv .s-group.adv, dialog.settings.show-adv .s-section.adv { display: block !important; }
-.adv .s-title::after, .adv > .s-slider-label::after, .s-group.adv > .s-group-head span::after {
-  content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
-  background: rgba(255,255,255,.55); margin-left: 7px; vertical-align: middle; transform: translateY(-1px);
-}
-
 /* segmented control — same language as the mode pills */
 .s-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(255,255,255,.07); flex: none; }
 .s-seg button {
@@ -908,35 +901,17 @@ dialog.settings input[type=range]:focus-visible::-webkit-slider-thumb { box-shad
 
 /* pieces rendered inside custom rows */
 dialog.settings .wall-grid { margin: 2px 0 0; }
-/* <details> drop-downs (3D Wallpaper Engine, the icon options, Calendar's "Using Outlook…")
+/* <details> drop-downs (the icon options, Calendar's "Using Outlook…")
    slide open and shut like the settings sections do. */
-.engine-dd, .icon-opts, .cal-other { interpolate-size: allow-keywords; }
-.engine-dd::details-content, .icon-opts::details-content, .cal-other::details-content {
+.icon-opts, .cal-other { interpolate-size: allow-keywords; }
+.icon-opts::details-content, .cal-other::details-content {
   height: 0; overflow: clip; opacity: 0;
   transition: height .3s var(--ease), opacity .25s ease, content-visibility .3s allow-discrete;
 }
-.engine-dd[open]::details-content, .icon-opts[open]::details-content, .cal-other[open]::details-content { height: auto; opacity: 1; }
+.icon-opts[open]::details-content, .cal-other[open]::details-content { height: auto; opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  :root, .engine-dd::details-content, .icon-opts::details-content, .cal-other::details-content { transition-duration: .01s; }
+  :root, .icon-opts::details-content, .cal-other::details-content { transition-duration: .01s; }
 }
-/* 3D Wallpaper Engine: a drop-down row; description and buttons sit below the name */
-.engine-dd > summary {
-  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none;
-  padding: 2px 0; user-select: none;
-}
-.engine-dd > summary::-webkit-details-marker { display: none; }
-.engine-dd > summary .s-title { flex: 1; }
-.engine-state { font-size: 12px; color: rgba(255,255,255,.5); }
-.engine-dd > summary .chev { color: rgba(255,255,255,.5); transition: transform .25s var(--ease); }
-.engine-dd[open] > summary .chev { transform: rotate(90deg); }
-.engine-dd > summary:hover .chev, .engine-dd > summary:hover .engine-state { color: rgba(255,255,255,.8); }
-.engine-body { padding: 8px 0 2px; }
-.engine-desc { margin: 0 0 10px; font-size: 12px; line-height: 1.4; color: rgba(255,255,255,.55); }
-.engine-btns { display: flex; gap: 8px; }
-.engine-body .engine-progress { margin: -2px 0 10px; }
-/* Remove: quiet, not alarming; it only frees space and can be downloaded again */
-.btn.engine-remove { background: transparent; border: 1px solid rgba(255,255,255,.16); color: rgba(255,255,255,.7); }
-.btn.engine-remove:hover { background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.28); }
 dialog.settings .city-search { display: flex; gap: 6px; margin-top: 8px; }
 dialog.settings .loc-line { display: flex; align-items: center; gap: 12px; }
 
@@ -3277,3 +3252,4 @@ body.view-groups .time { top: min(var(--clock-top, 14vh), 12vh); }
 .widget.size-4x2 .tb-stats-w .tb-mem-txt b { font-size: 17px; }
 .widget.size-4x2 .tb-stats-w .tb-rest-all { position: absolute; right: 12px; top: 12px; height: 28px; font-size: 12px; }
 .widget.size-4x2 .tb-stats-w { position: relative; }
+#addTabs[hidden] { display: none; }

@@ -4,8 +4,8 @@
 //
 //   { type: 'toggle', key: 'clock24', label: '24-hour clock' }
 //
-// Section:  { id, title, icon (svg string), summary(): string, advanced?, items: [...] }
-// Items (all accept `advanced: true` to hide them until Advanced is on, and `hint`):
+// Section:  { id, title, icon (svg string), summary(): string, items: [...] }
+// Items (all accept `hint`):
 //   toggle   { key | get/set, label, onChange(v) }
 //   segment  { key | get/set, label, options: [{ value, label }], onChange(v) }
 //   slider   { key | get/set, label, min, max, step, format(v), onChange(v) }  — compact, one line
@@ -36,7 +36,6 @@ export function buildSettings(container, sections, ctx) {
   function row(item, cls = '') {
     const el = document.createElement('div');
     el.className = `s-row ${cls}`.trim();
-    if (item.advanced) el.classList.add('adv');
     return el;
   }
   function labelBlock(item) {
@@ -166,7 +165,6 @@ export function buildSettings(container, sections, ctx) {
     group(item) {
       const el = document.createElement('div');
       el.className = 's-group';
-      if (item.advanced) el.classList.add('adv');
       const head = document.createElement('button');
       head.type = 'button';
       head.className = 's-group-head';
@@ -204,7 +202,6 @@ export function buildSettings(container, sections, ctx) {
     const s = document.createElement('section');
     s.className = 's-section';
     s.dataset.id = sec.id;
-    if (sec.advanced) s.classList.add('adv');
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 's-head';

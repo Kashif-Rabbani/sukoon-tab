@@ -9,7 +9,7 @@
 //  2. A failed request that slipped past a .catch() (aborted, offline, blocked) is caught here and
 //     noted the same way, instead of showing up as "Uncaught (in promise)". Real bugs still show.
 //
-// Imported first by app.js and engine.js.
+// Imported first by app.js.
 
 export const note = (...args) => console.debug('[Sukoon Tab]', ...args);
 

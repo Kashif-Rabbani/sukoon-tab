@@ -137,10 +137,6 @@
   <dialog class="settings" id="settingsDialog" aria-label="Settings">
     <div class="sp-head">
       <h2>Settings <span class="sp-mode" id="spMode" hidden></span></h2>
-      <label class="adv-mini" title="Show advanced settings">
-        <span>Advanced</span>
-        <input type="checkbox" class="toggle" id="showAdvanced">
-      </label>
       <button type="button" class="sp-close" id="settingsClose" aria-label="Close settings">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -151,7 +147,7 @@
   <!-- + menu: add apps or widgets -->
   <dialog class="add-sheet" id="addSheet" aria-label="Add to your new tab">
     <div class="as-head">
-      <div class="s-seg as-tabs" id="addTabs" role="tablist">
+      <div class="s-seg as-tabs" id="addTabs" role="tablist" hidden><!-- no app bar: widgets only -->
         <button type="button" role="tab" data-tab="apps" aria-checked="true">Apps</button>
         <button type="button" role="tab" data-tab="widgets" aria-checked="false">Widgets</button>
       </div>
@@ -193,11 +189,6 @@
       <div class="widget-cards" id="widgetCards"></div>
     </div>
   </dialog>
-
-  <!-- 3D Wallpaper Engine, opened as an overlay -->
-  <div class="engine-overlay" id="engineOverlay" hidden>
-    <iframe id="engineFrame" title="3D Wallpaper Engine"></iframe>
-  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>

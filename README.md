@@ -27,9 +27,8 @@
 <p align="center"><img src="assets/screenshot-smart.jpg" width="720" alt="Smart view: tabs sorted into Mail, Calendar, Code, AI, Docs and more, with GitHub tabs grouped together"></p>
 
 **A quiet home screen.**
-- Glass clock tucked behind the landscape; four built-in wallpapers or your own photos
-- 3D Wallpaper Engine: an on-device depth model puts the clock behind your photo's subject
-- Widgets: This computer (memory), To-do, Notes, Sticky note, Pomodoro, World clock, Calendar, App folder
+- Glass clock tucked behind the landscape of four built-in wallpapers, or your own photo
+- Widgets: This computer (memory), World clock, To-do, Calendar, Sticky note
 
 ## Install
 
@@ -44,7 +43,7 @@ Works the same in Edge, Brave, Arc, Opera and Vivaldi. To update: `git pull`, th
 
 ## Privacy
 
-Local only: no server, no account, no analytics. Settings, notes, wallpapers and tab data stay in your browser. Nothing goes over the network unless you start it: opening a link, pasting an image link for an icon, or downloading the optional depth model (~27 MB, Hugging Face).
+Local only: no server, no account, no analytics. Settings, wallpapers and tab data stay in your browser. It makes no network requests of its own and has no host permissions.
 
 | Permission | Why |
 | --- | --- |
@@ -65,6 +64,6 @@ Plain HTML, CSS and JavaScript, no build step. Edit, press **↻** on the extens
 
 ## Credits
 
-Screenshots use made-up tabs and accounts. Forked from [BetterTab](https://github.com/rahul-codes-insta/better-tab) by Rahul (MIT). Uses [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache-2.0), and the [Oswald](https://fonts.google.com/specimen/Oswald) and [Inter](https://rsms.me/inter/) fonts (OFL).
+Screenshots use made-up tabs and accounts. Forked from [BetterTab](https://github.com/rahul-codes-insta/better-tab) by Rahul (MIT). Uses the [Oswald](https://fonts.google.com/specimen/Oswald) and [Inter](https://rsms.me/inter/) fonts (OFL).
 
 [MIT License](LICENSE)

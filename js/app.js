@@ -19,7 +19,7 @@ import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.
 const NOTES_URL = new URL('newtab.html#notes', location.href).href;
 const notesApp = () => ({ id: 'notes_' + Math.random().toString(36).slice(2, 8), name: 'Notes', url: NOTES_URL, builtin: 'notes', icon: { kind: 'builtin', source: 'custom' } });
 import {
-  listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, clearWallpapers, engineInstalled, downloadEngine, removeEngine, MODEL_SIZE_MB,
+  listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, clearWallpapers,
 } from './wallstore.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -33,7 +33,6 @@ const DEFAULT_SETTINGS = {
   barStyle: 'bar',     // 'bar' | 'drawer'
   barCount: 8,         // icons visible in the app bar
   barScale: 100,       // % size of the app bar and its icons
-  showAdvanced: false,
   widgetsShown: true,      // top-right button shows / hides widgets
   searchOn: true,          // search bar above the app bar
   searchEngine: 'google',  // last service used in the search bar
@@ -43,7 +42,6 @@ const DEFAULT_SETTINGS = {
   sukoonMinutes: SUKOON_MINUTES, // idle this long before a tab rests
   sukoonSites: SUKOON_SITES.join(', '), // never rested
   clockFormat: 'system',   // 'system' (your computer's 12/24-hour choice) | '12' | '24'
-  autoDepth: true,         // with the 3D engine installed: cut out your photos by itself
   clockStyle: 'glass',     // 'glass' (Apple-style frosted numerals) | 'classic' (tall Oswald)
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
@@ -91,7 +89,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'builtinClockTop', 'sukoonOn', 'sukoonMinutes', 'sukoonSites', 'clockStyle', 'autoDepth', 'clockFormat'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'builtinClockTop', 'sukoonOn', 'sukoonMinutes', 'sukoonSites', 'clockStyle', 'clockFormat'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -122,6 +120,8 @@ function normalize(st) {
   // The Bing wallpaper is gone: back to the mountains, and its saved pictures are cleared.
   for (const p of st.profiles) if (p.wallpaper === 'bing') p.wallpaper = 'builtin';
   globalThis.caches?.delete('bettertab-bing').catch(() => {});
+  // The 3D Wallpaper Engine is gone too: free its downloaded model.
+  globalThis.caches?.delete('bettertab-engine-v2').catch(() => {});
   store.remove(['bing:list', 'bing:skip']).catch(() => {});
   // Older versions had one wallpaper for everything.
   const legacyWall = st.settings.wallpaper;
@@ -190,7 +190,7 @@ function applyAllSettings() {
   applyWidgetsShown();
   applyTypeStyle();
   applyNight();
-  syncAdvanced();
+  syncModeChip();
 }
 
 // 12 or 24-hour from Clock → Time format; "System" follows the computer's own clock (as the browser reports it).
@@ -515,7 +515,7 @@ async function switchMode(id) {
   track.scrollLeft = 0;
   glideDockWidth(fromW);
   if (sdlg.open) settingsUI.refresh();
-  syncAdvanced();
+  syncModeChip();
   requestAnimationFrame(() => dockStack.classList.remove('mode-out'));
   switching = false;
   await wait(250); // partway into the wallpaper blend
@@ -770,7 +770,7 @@ document.addEventListener('pointerdown', (e) => {
 
 function allTiles() { return [...dock.querySelectorAll('.tile')].filter((t) => !t.closest('[inert]')); }
 document.addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]') || !$('#menu').hidden || !$('#engineOverlay').hidden) return;
+  if (document.querySelector('dialog[open]') || !$('#menu').hidden) return;
   if (e.target.matches('input, textarea')) return;
   const open = dock.classList.contains('open');
   if (e.key === 'Escape' && open) { setDrawer(false); $('#drawerBtn')?.focus(); return; }
@@ -1426,27 +1426,7 @@ const SETTINGS = [
         render: (el) => { el.innerHTML = '<div class="s-hint wall-for" id="wallFor"></div><div class="wall-grid" id="wallGrid"></div>'; },
         refresh: () => { $('#wallFor').textContent = modesOn() ? `Wallpaper for ${profile().name} mode` : 'Wallpaper'; renderWallGrid(); },
       },
-      {
-        type: 'toggle', key: 'autoDepth', label: 'Clock behind the scene',
-        hint: 'Photos you add get the hills-in-front look by themselves, once the 3D Wallpaper Engine is installed',
-        onChange: (on) => { if (on) { autoDepthFor(profile().wallpaper); } },
-      },
-      {
-        type: 'custom',
-        render: (el) => {
-          // A drop-down: the name and its state; the description and buttons open below it.
-          el.innerHTML = `<details class="engine-dd">
-            <summary><span class="s-title">3D Wallpaper Engine</span><span class="engine-state" id="engineState"></span>
-              <svg class="chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></summary>
-            <div class="engine-body">
-              <p class="engine-desc" id="engineSub"></p>
-              <div class="engine-progress" id="engineProg" hidden><span></span></div>
-              <div class="engine-btns" id="engineActions"></div>
-            </div></details>`;
-        },
-        refresh: () => renderEngineRow(),
-      },
-      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
     ],
   },
   {
@@ -1455,19 +1435,18 @@ const SETTINGS = [
     icon: ICON.clock,
     summary: () => (state.settings.clockMini ? 'Small, in the top bar' : `At ${currentClockTop()}% · ${state.settings.clockScale}% size`) + ` · ${state.settings.clock24 ? '24' : '12'}-hour`,
     items: [
-      // Everyday: Position, Size, 24-hour time. Advanced adds Weight, Fade, Colour and the rest.
       {
         type: 'slider', label: 'Position', hint: 'Saved with this wallpaper, along with the rest of the clock', min: 2, max: 40, step: 0.5, format: pct,
         get: currentClockTop, set: setClockTop, off: () => !!state.settings.clockMini,
       },
       { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), off: () => !!state.settings.clockMini },
-      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), advanced: true, off: () => !!state.settings.clockMini },
+      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), off: () => !!state.settings.clockMini },
       {
-        type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
+        type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
         get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
         off: () => !!state.settings.clockMini,
       },
-      { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
+      { type: 'custom', render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
       {
         type: 'segment', key: 'clockStyle', label: 'Style',
         hint: () => (state.settings.clockStyle === 'classic' ? 'Tall condensed numerals' : 'Frosted numerals and Liquid Glass widgets'),
@@ -1481,12 +1460,11 @@ const SETTINGS = [
         onChange: () => { resolveClock24(); setClock24(state.settings.clock24); lastMinute = ''; widgets.reset(); },
       },
       {
-        type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
+        type: 'toggle', label: 'Show date', hint: 'The day and date above the time',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
       {
-        type: 'toggle', key: 'clockMini', label: 'Small, in the top bar', advanced: true,
-        hint: 'In line with the mode switch',
+        type: 'toggle', key: 'clockMini', label: 'Small, in the top bar',         hint: 'In line with the mode switch',
         onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
       { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
@@ -1515,27 +1493,27 @@ const SETTINGS = [
         },
       },
       {
-        type: 'toggle', label: 'Remember last service', advanced: true, when: () => searchShown(),
+        type: 'toggle', label: 'Remember last service', when: () => searchShown(),
         hint: () => (state.settings.searchRemember === false ? 'Each new tab starts with the service above' : 'The one you pick in the search bar becomes the default'),
         get: () => state.settings.searchRemember !== false, set: (v) => { state.settings.searchRemember = v; save(); },
       },
       {
-        type: 'toggle', label: 'Find my apps', advanced: true, when: () => searchShown(),
+        type: 'toggle', label: 'Find my apps', when: () => searchShown(),
         hint: 'Show your apps that match as you type',
         get: () => state.settings.searchApps !== false, set: (v) => { state.settings.searchApps = v; save(); }, onChange: () => searchUI.refresh(),
       },
       {
-        type: 'segment', label: 'Open in', advanced: true, when: () => searchShown(),
+        type: 'segment', label: 'Open in', when: () => searchShown(),
         options: [{ value: false, label: 'Same tab' }, { value: true, label: 'New tab' }],
         get: () => !!state.settings.searchNewTab, set: (v) => { state.settings.searchNewTab = v; save(); },
       },
       {
-        type: 'toggle', label: 'Start typing anywhere', advanced: true, when: () => searchShown(),
+        type: 'toggle', label: 'Start typing anywhere', when: () => searchShown(),
         hint: 'Typing on the page jumps into search. / always works',
         get: () => state.settings.searchAnywhere !== false, set: (v) => { state.settings.searchAnywhere = v; save(); },
       },
       {
-        type: 'toggle', label: 'Keyboard hints', advanced: true, when: () => searchShown(),
+        type: 'toggle', label: 'Keyboard hints', when: () => searchShown(),
         hint: 'The Enter / Shift + Enter line under the search bar',
         get: () => state.settings.searchHints !== false, set: (v) => { state.settings.searchHints = v; save(); }, onChange: () => searchUI.refresh(),
       },
@@ -1555,14 +1533,12 @@ const SETTINGS = [
         onChange: () => renderDock(),
       },
       { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
-      { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
+      { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, onChange: () => renderDock() },
       {
-        type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab', advanced: true,
-        hint: 'Keeps this page open behind them', onChange: () => renderDock(),
+        type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab',         hint: 'Keeps this page open behind them', onChange: () => renderDock(),
       },
       {
-        type: 'buttons', label: 'App icons', hint: 'Look up every icon in this mode again', advanced: true,
-        buttons: [{
+        type: 'buttons', label: 'App icons', hint: 'Look up every icon in this mode again',         buttons: [{
           label: 'Refresh icons',
           onClick: (btn) => {
             for (const a of profile().apps) { if (a.icon?.source === 'custom') continue; queueIcon(a); }
@@ -1577,8 +1553,7 @@ const SETTINGS = [
     id: 'widgets',
     title: 'Widgets',
     icon: ICON.widgets,
-    advanced: true,
-    summary: () => (state.settings.widgetsFree ? 'Move freely' : 'Snap to grid'),
+        summary: () => (state.settings.widgetsFree ? 'Move freely' : 'Snap to grid'),
     items: [
       {
         type: 'toggle', key: 'widgetsFree', label: 'Move widgets freely',
@@ -1599,7 +1574,7 @@ const SETTINGS = [
         format: (v) => `${v} min`, when: () => state.settings.sukoonOn !== false,
       },
       {
-        type: 'text', key: 'sukoonSites', label: 'Never rest', advanced: true, when: () => state.settings.sukoonOn !== false,
+        type: 'text', key: 'sukoonSites', label: 'Never rest', when: () => state.settings.sukoonOn !== false,
         placeholder: 'meet.google.com, zoom.us',
         hint: 'Sites to keep awake, separated by commas. Active, pinned and playing tabs never rest.',
       },
@@ -1617,8 +1592,7 @@ const SETTINGS = [
     id: 'data',
     title: 'Backup',
     icon: ICON.data,
-    advanced: true,
-    summary: () => 'Save or restore your apps and settings',
+        summary: () => 'Save or restore your apps and settings',
     items: [
       {
         type: 'buttons', label: 'Backup file', hint: 'Apps, modes and settings (not wallpapers)',
@@ -1683,7 +1657,6 @@ async function resetEverything() {
   selfWrite = true;
   await store.clear();
   await clearWallpapers().catch(() => {});
-  await removeEngine().catch(() => {});
   location.reload();
 }
 async function importBackup(file) {
@@ -1708,20 +1681,14 @@ function initSettings() {
     openSections: () => [],
     setOpenSections: () => {},
   });
-  syncAdvanced();
+  syncModeChip();
 }
-function syncAdvanced() {
-  $('#showAdvanced').checked = !!state.settings.showAdvanced;
-  sdlg.classList.toggle('show-adv', !!state.settings.showAdvanced);
+function syncModeChip() {
   // With separate setups, show which mode's settings are being edited.
   const chip = $('#spMode');
   chip.hidden = !state.settings.splitModes || !modesOn();
   chip.textContent = `${profile().name} mode`;
 }
-$('#showAdvanced').addEventListener('change', () => {
-  state.settings.showAdvanced = $('#showAdvanced').checked;
-  save(); syncAdvanced();
-});
 
 /* open / close: slides in from the right, slides back out; outside click closes */
 function openSettings() {
@@ -1760,7 +1727,6 @@ document.addEventListener('pointerdown', (e) => {
   if (!sdlg.open) return;
   const t = e.target;
   if (sdlg.contains(t) || t.closest('#settingsBtn, #gearBtn') || t.closest('dialog[open]:not(#settingsDialog)') || t.closest('#menu')) return;
-  if (!$('#engineOverlay').hidden) return;
   closeSettings();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sdlg.open && !document.querySelector('dialog[open]:not(#settingsDialog)')) closeSettings(); });
@@ -2070,27 +2036,6 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
   wallUrls = urls;
 }
 
-// "Clock behind the scene": the 3D engine's cut-out, made by itself for a photo you add
-// (js/depth.js, on this computer). Runs once per picture and is kept; then the wallpaper re-shows.
-// ponytail: runs on the page's own thread, so the page may pause for a moment the first time.
-let cutting = null;
-async function autoDepthFor(id) {
-  if (cutting || state.settings.autoDepth === false || BUILTINS[id] || !(await engineInstalled().catch(() => false))) return;
-  cutting = id;
-  try {
-    const { autoCutOut } = await import('./depth.js'); // loads the model code only when needed
-    const w = await getWallpaper(id);
-    if (!w?.bg || w.fg || w.autoChecked) return;
-    const cut = await autoCutOut(w.bg);
-    await putWallpaper({ ...w, autoChecked: true, ...(cut.fg ? { fg: cut.fg, clockTop: cut.clockTop } : {}) });
-    if (profile().wallpaper === id) { shownWall = ''; applyWallpaper(); }
-  } catch (e) {
-    note('automatic cut-out failed', e);
-  } finally {
-    cutting = null;
-  }
-}
-
 // Keep the clock you set on this picture. The next picture fades in, and its clock rises
 // the way it does when a new tab opens. Nothing else on the page moves.
 function useWallpaper(id) {
@@ -2099,7 +2044,6 @@ function useWallpaper(id) {
   stashClock();
   p.wallpaper = id;
   applyWallpaper(null, { rise: true });
-  autoDepthFor(id);
 }
 
 /* wallpaper settings */
@@ -2169,7 +2113,6 @@ wallFile.addEventListener('change', async () => {
     const rec = await photoWallpaper(f);
     await putWallpaper(rec);
     useWallpaper(rec.id);
-    autoDepthFor(rec.id);
   } catch {
     uiAlert({ title: 'Can’t use this image', message: 'Choose a JPG, PNG or WebP photo.' });
   }
@@ -2190,69 +2133,6 @@ async function photoWallpaper(f) {
   const name = (f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'My photo').slice(0, 24);
   return { id: 'wp_' + Math.random().toString(36).slice(2, 10), name, createdAt: Date.now(), kind: 'photo', bg, fg: null, thumb };
 }
-
-let engineBusy = false;
-async function renderEngineRow() {
-  const box = $('#engineActions'), sub = $('#engineSub');
-  if (engineBusy) return;
-  const installed = await engineInstalled();
-  $('#engineState').textContent = installed ? 'Installed' : 'Not installed';
-  box.innerHTML = '';
-  const mk = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls; b.textContent = label; b.addEventListener('click', fn); box.append(b); return b; };
-  if (installed) {
-    sub.textContent = `Turns your photo into a wallpaper with the clock behind the scene. Uses about ${MODEL_SIZE_MB} MB. Removing it keeps the wallpapers you’ve made.`;
-    mk('Open', 'primary sm', openEngine);
-    mk('Remove', 'ghost sm engine-remove', async () => {
-      if (!(await uiConfirm({ title: 'Remove the 3D Wallpaper Engine?', message: `Frees about ${MODEL_SIZE_MB} MB. Wallpapers you’ve made stay, and you can download it again any time.`, confirmLabel: 'Remove', danger: true }))) return;
-      await removeEngine();
-      renderEngineRow();
-    });
-  } else {
-    sub.textContent = `Turn your own photos into wallpapers with the clock behind the scene. Optional ${MODEL_SIZE_MB} MB download.`;
-    mk('Download', 'primary sm', async (e) => {
-      engineBusy = true;
-      const btn = e.currentTarget, bar = $('#engineProg');
-      btn.disabled = true; bar.hidden = false;
-      try {
-        await downloadEngine((p) => {
-          bar.firstElementChild.style.width = `${(p * 100).toFixed(1)}%`;
-          btn.textContent = `${Math.round(p * 100)}%`;
-        });
-      } catch (err) {
-        sub.textContent = `Download failed (${err.message}). Check your connection and try again.`;
-        engineBusy = false; bar.hidden = true;
-        btn.disabled = false; btn.textContent = 'Retry';
-        return;
-      }
-      engineBusy = false; bar.hidden = true;
-      renderEngineRow();
-    });
-  }
-}
-
-/* ============================ engine overlay ============================ */
-
-const engineOverlay = $('#engineOverlay');
-const engineFrame = $('#engineFrame');
-function openEngine() {
-  closeSettings();
-  setDrawer(false);
-  engineFrame.src = 'engine.html?overlay=1';
-  engineOverlay.hidden = false;
-  engineFrame.addEventListener('load', () => engineFrame.focus(), { once: true });
-}
-function closeEngine() {
-  if (engineOverlay.hidden) return;
-  engineOverlay.hidden = true;
-  engineFrame.src = 'about:blank'; // frees the model's memory
-}
-window.addEventListener('message', (e) => {
-  if (e.origin !== location.origin || e.source !== engineFrame.contentWindow) return;
-  if (e.data?.type === 'bettertab-engine-close') closeEngine();
-  if (e.data?.type === 'bettertab-engine-saved') { applyWallpaper(); setTimeout(closeEngine, 700); }
-});
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !engineOverlay.hidden) closeEngine(); });
-engineOverlay.addEventListener('click', (e) => { if (e.target === engineOverlay) closeEngine(); });
 
 /* ============================ search ============================ */
 
@@ -2388,7 +2268,7 @@ async function boot() {
     state = normalize(fresh);
     applyTypeStyle();
     applyWallpaper();
-    syncAdvanced();
+    syncModeChip();
     if (sdlg.open) settingsUI.refresh();
     document.body.dataset.mode = state.activeProfile;
     iconCache.clear();
