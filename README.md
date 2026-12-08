@@ -12,6 +12,8 @@
 
 *Sukoon* (سکون) means calm, peace of mind.
 
+<p align="center"><img src="assets/screenshot.jpg" alt="Sukoon Tab: a clock over an evening sky, a memory widget, and tab groups as cards showing which tabs are resting"></p>
+
 ## Features
 
 **Sukoon rests idle tabs.** A tab you haven't looked at for 5 minutes is discarded by Chrome to free its memory. It keeps its place and title, and reloads when you click it. The tab you're on, pinned tabs, tabs playing sound and sites you protect are never touched.
@@ -21,6 +23,8 @@
 - **Smart view** sorts tabs by kind (mail, docs, code, AI, work…), then by app (Google Docs, GitHub, Claude…)
 - Duplicate tabs flagged, with one button to close the extra copies
 - Gmail accounts with unread counts, read from tab titles (no Gmail access)
+
+<p align="center"><img src="assets/screenshot-smart.jpg" width="720" alt="Smart view: tabs sorted into Mail, Calendar, Code, AI, Docs and more, with GitHub tabs grouped together"></p>
 
 **A quiet home screen.**
 - Glass clock tucked behind the landscape; four built-in wallpapers or your own photos
@@ -61,6 +65,6 @@ Plain HTML, CSS and JavaScript, no build step. Edit, press **↻** on the extens
 
 ## Credits
 
-Forked from [BetterTab](https://github.com/rahul-codes-insta/better-tab) by Rahul (MIT). Uses [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache-2.0), and the [Oswald](https://fonts.google.com/specimen/Oswald) and [Inter](https://rsms.me/inter/) fonts (OFL).
+Screenshots use made-up tabs and accounts. Forked from [BetterTab](https://github.com/rahul-codes-insta/better-tab) by Rahul (MIT). Uses [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache-2.0), and the [Oswald](https://fonts.google.com/specimen/Oswald) and [Inter](https://rsms.me/inter/) fonts (OFL).
 
 [MIT License](LICENSE)
