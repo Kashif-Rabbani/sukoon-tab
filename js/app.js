@@ -1744,6 +1744,11 @@ async function resetClock() {
 async function exportBackup() {
   const all = await store.getAll();
   for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
+  // it stays on this computer too. After a restore, the widget asks to connect again.
+  for (const p of all.state?.profiles || []) {
+    for (const w of p.widgets || []) if (w.type === 'agenda' && w.data?.url) { w.data = { ...w.data }; delete w.data.url; }
+  }
   const blob = new Blob([JSON.stringify({ betterTab: 1, ...all }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
