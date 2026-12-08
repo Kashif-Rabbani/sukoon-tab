@@ -2741,6 +2741,8 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
   transition: opacity .16s ease, transform .2s cubic-bezier(.3,1.3,.5,1);
 }
 .s-tip.show { opacity: 1; transform: none; }
+/* as a popover (top layer): undo the browser's own popover box so left/top place it */
+.s-tip[popover] { margin: 0; inset: auto; overflow: visible; }
 
 /* ---------- App folder, Compact layout: the "More" tile and the whole-folder popup ---------- */
 .fd-mini {
@@ -2817,31 +2819,48 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 /* ---------- "A new version is out" (app.js → showUpdate) ---------- */
 .upd-note {
   position: fixed; left: 16px; bottom: 16px; z-index: 30; box-sizing: border-box;
-  width: min(330px, calc(100vw - 32px)); padding: 14px 40px 14px 16px; border-radius: 18px;
+  width: min(340px, calc(100vw - 32px)); padding: 16px; border-radius: 22px;
   color: var(--text);
-  background: rgba(8, 12, 14, .62); border: 1px solid rgba(255,255,255,.12);
-  backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%);
-  box-shadow: 0 16px 40px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.06);
-  opacity: 0; transform: translateY(12px) scale(.98);
+  background: rgba(10, 14, 16, .7); border: 1px solid rgba(255,255,255,.12);
+  backdrop-filter: blur(30px) saturate(160%); -webkit-backdrop-filter: blur(30px) saturate(160%);
+  box-shadow: 0 20px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.07);
+  opacity: 0; transform: translateY(14px) scale(.98);
   transition: opacity .35s ease, transform .45s cubic-bezier(.2,.9,.25,1);
 }
 .upd-note.in { opacity: 1; transform: none; }
-.upd-text b { display: block; font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 3px; }
-.upd-text span { display: block; font-size: 12px; line-height: 1.4; color: rgba(255,255,255,.62); }
-.upd-btns { display: flex; gap: 8px; margin-top: 11px; }
-.upd-btn { padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #fff; text-decoration: none; background: rgba(255,255,255,.1); transition: background .15s ease; }
+.upd-top { display: flex; align-items: center; gap: 12px; }
+.upd-logo { width: 42px; height: 42px; flex: none; border-radius: 11px; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+.upd-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.upd-kicker { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8fb4ff; }
+.upd-kicker.upd-ok { color: #7ee2a0; }
+.upd-title { font-size: 15.5px; font-weight: 650; color: #fff; line-height: 1.25; }
+.upd-ver { font-size: 12px; color: rgba(255,255,255,.55); }
+.upd-sub { margin: 12px 0 0; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,.68); }
+.upd-sub.upd-err { color: #ffb4ab; }
+.upd-bar { height: 5px; margin-top: 10px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+.upd-bar[hidden] { display: none; }
+.upd-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #8fb4ff, #b8a4ff); transition: width .25s ease; }
+.upd-note.done .upd-bar span { background: #7ee2a0; }
+.upd-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.upd-btn {
+  display: inline-flex; align-items: center; justify-content: center; padding: 7px 13px; border-radius: 999px; border: 0;
+  font: 600 12.5px Inter, system-ui, sans-serif; color: #fff; text-decoration: none; cursor: pointer;
+  background: rgba(255,255,255,.1); transition: background .15s ease, opacity .15s ease, transform .15s ease;
+}
 .upd-btn:hover { background: rgba(255,255,255,.18); }
+.upd-btn:active { transform: scale(.97); }
 .upd-btn.primary { background: #fff; color: #111; }
-.upd-btn.primary:hover { background: rgba(255,255,255,.85); }
+.upd-btn.primary:hover { background: rgba(255,255,255,.86); }
+.upd-btn.wide { flex-basis: 100%; padding: 9px 13px; font-size: 13px; }
+.upd-btn:disabled { opacity: .6; cursor: default; transform: none; }
+.upd-note.busy .upd-btns a { opacity: .45; pointer-events: none; }
 .upd-x {
-  position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; border: 0; padding: 0; border-radius: 50%;
-  display: grid; place-items: center; background: none; color: rgba(255,255,255,.6); cursor: pointer; transition: background .15s, color .15s;
+  align-self: flex-start; width: 26px; height: 26px; flex: none; border: 0; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: rgba(255,255,255,.55); cursor: pointer; transition: background .15s, color .15s;
 }
 .upd-x:hover { background: rgba(255,255,255,.12); color: #fff; }
+.upd-note.busy .upd-x { visibility: hidden; }
+/* lines in a confirm dialog can break (e.g. the "Choose your BetterTab folder" steps) */
+.ui-pop p { white-space: pre-line; }
 @media (prefers-reduced-motion: reduce) { .upd-note { transition-duration: .01s; } }
 /* "Update now": progress and errors show in the notice's own line */
-.upd-note button.upd-btn { border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; }
-.upd-note button.upd-btn:disabled { opacity: .55; cursor: default; }
-.upd-note.busy .upd-x { display: none; }
-.upd-sub.upd-err { color: #ffb4ab; }
-.upd-note.upd-done { padding-right: 16px; }

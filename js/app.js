@@ -1713,8 +1713,8 @@ const SETTINGS = [
         ],
       },
       {
-        type: 'buttons', label: 'Install updates here', when: () => canUpdateInPlace(),
-        hint: () => (updateFolder ? `Into your “${updateFolder}” folder. Update now installs the latest version.` : 'Update now asks for your BetterTab folder once, then installs from GitHub'),
+        type: 'buttons', label: 'Install here', when: () => canUpdateInPlace(),
+        hint: () => (updateFolder ? `Updates install into your “${updateFolder}” folder. Update now installs the latest version from GitHub.` : 'Update now installs the latest version from GitHub. The first time, it asks for the folder BetterTab is installed in.'),
         buttons: [
           { label: 'Update now', kind: 'primary', onClick: async () => {
             try { updateFound = await checkForUpdate({ force: true, ignoreDismissed: true }); } catch { updateFound = null; }
@@ -2721,6 +2721,12 @@ function hideUpdate() {
   el.classList.remove('in');
   setTimeout(() => el.remove(), 300);
 }
+const X_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
+const NOTE_SUB = (inPlace) => (inPlace
+  ? 'Installs in a few seconds. Your settings, notes and wallpapers stay.'
+  : 'Download it, unzip it over your BetterTab folder, then press ↻ on the extensions page.');
+
+/** The update card: BetterTab's icon, the version change, a progress bar while it installs. */
 async function showUpdate({ again = false } = {}) {
   if (state.settings.updateCheck === false) return;
   const rel = again ? updateFound : await checkForUpdate().catch(() => null);
@@ -2732,38 +2738,56 @@ async function showUpdate({ again = false } = {}) {
   el.className = 'upd-note';
   el.setAttribute('role', 'status');
   const inPlace = canUpdateInPlace();
-  el.innerHTML = `<div class="upd-text"><b></b><span class="upd-sub"></span></div>
-    <div class="upd-btns">${inPlace ? '<button type="button" class="upd-btn primary" data-k="go">Update now</button>' : ''}<a class="upd-btn" target="_blank" rel="noopener" data-k="notes">What’s new</a><a class="upd-btn${inPlace ? '' : ' primary'}" target="_blank" rel="noopener" data-k="dl">Download</a></div>
-    <button type="button" class="upd-x" aria-label="Dismiss until the next version" title="Dismiss until the next version"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-  el.querySelector('b').textContent = `BetterTab ${rel.version} is out`;
+  el.innerHTML = `
+    <div class="upd-top">
+      <img class="upd-logo" src="assets/icon48.png" alt="">
+      <div class="upd-titles"><span class="upd-kicker">Update available</span><b class="upd-title"></b><span class="upd-ver"></span></div>
+      <button type="button" class="upd-x" aria-label="Dismiss until the next version" title="Dismiss until the next version">${X_ICON}</button>
+    </div>
+    <p class="upd-sub"></p>
+    <div class="upd-bar" hidden><span></span></div>
+    <div class="upd-btns">${inPlace ? '<button type="button" class="upd-btn primary wide" data-k="go">Update now</button>' : ''}<a class="upd-btn" target="_blank" rel="noopener" data-k="notes">What’s new</a><a class="upd-btn${inPlace ? '' : ' primary'}" target="_blank" rel="noopener" data-k="dl">Download</a></div>`;
+  el.querySelector('.upd-title').textContent = `BetterTab ${rel.version}`;
+  el.querySelector('.upd-ver').textContent = appVersion ? `You have ${appVersion}` : '';
+  el.querySelector('.upd-sub').textContent = NOTE_SUB(inPlace);
   el.querySelector('[data-k="notes"]').href = rel.notes;
   el.querySelector('[data-k="dl"]').href = rel.download;
-  const sub = el.querySelector('.upd-sub');
-  sub.textContent = inPlace
-    ? 'One click installs it. Your settings, notes and wallpapers stay.'
-    : 'Download it, unzip it over your BetterTab folder, then press ↻ on the extensions page.';
   el.querySelector('[data-k="go"]')?.addEventListener('click', (e) => runUpdate(rel, el, e.currentTarget));
   el.querySelector('.upd-x').addEventListener('click', () => { dismissUpdate(rel.version); hideUpdate(); });
   document.body.append(el);
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
 }
 
+// Before the folder picker opens (first time only): say exactly which folder to choose.
+const askForFolder = () => uiConfirm({
+  title: 'Choose your BetterTab folder',
+  message: 'Next, pick the folder BetterTab is installed in: the one you chose with “Load unpacked”, with manifest.json inside. Then allow BetterTab to edit it.\n\nNot sure where it is? Open chrome://extensions, click Details on BetterTab and look at “Loaded from”.',
+  confirmLabel: 'Choose folder',
+});
+
 // "Update now" (js/updater.js): writes the new release into the BetterTab folder, then reloads.
 async function runUpdate(rel, note, btn) {
-  const sub = note?.querySelector('.upd-sub');
+  const sub = note?.querySelector('.upd-sub'), bar = note?.querySelector('.upd-bar');
   const say = (t, bad = false) => { if (sub) { sub.textContent = t; sub.classList.toggle('upd-err', bad); } else if (bad) uiAlert({ title: 'Couldn’t update', message: t }); };
-  if (btn) btn.disabled = true;
+  const progress = (f) => {
+    if (!bar) return;
+    bar.hidden = f == null;
+    if (f != null) bar.firstElementChild.style.width = `${Math.round(f * 100)}%`;
+  };
+  if (btn) { btn.disabled = true; btn.textContent = 'Updating…'; }
   note?.classList.add('busy');
   try {
-    await installUpdate(rel, (t) => say(t));
+    await installUpdate(rel, (t, f) => { say(t); progress(f); }, { beforePick: askForFolder });
+    note?.classList.add('done');
   } catch (e) {
     note?.classList.remove('busy');
-    if (btn) btn.disabled = false;
-    if (e?.name === 'AbortError') { say('One click installs it. Your settings, notes and wallpapers stay.'); return; } // closed the folder picker
+    progress(null);
+    if (btn) { btn.disabled = false; btn.textContent = 'Update now'; }
+    if (e?.name === 'AbortError') { say(NOTE_SUB(true)); return; } // closed the folder picker
     say(`${e?.message || 'The update didn’t finish.'} You can also use Download.`, true);
   }
 }
-// After an update: one quiet line on the next new tab.
+// After an update: a short confirmation on the next new tab.
 async function sayUpdated() {
   const v = (await store.get(JUST_UPDATED))[JUST_UPDATED];
   if (!v) return;
@@ -2772,8 +2796,8 @@ async function sayUpdated() {
   const el = document.createElement('div');
   el.className = 'upd-note upd-done';
   el.setAttribute('role', 'status');
-  el.innerHTML = '<div class="upd-text"><b></b><span>Your settings, notes and wallpapers are all here.</span></div>';
-  el.querySelector('b').textContent = `Updated to BetterTab ${v}`;
+  el.innerHTML = `<div class="upd-top"><img class="upd-logo" src="assets/icon48.png" alt=""><div class="upd-titles"><span class="upd-kicker upd-ok">Updated</span><b class="upd-title"></b><span class="upd-ver">Your settings, notes and wallpapers are all here.</span></div></div>`;
+  el.querySelector('.upd-title').textContent = `BetterTab ${v}`;
   document.body.append(el);
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
   setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 400); }, 5000);

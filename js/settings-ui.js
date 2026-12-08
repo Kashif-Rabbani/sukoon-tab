@@ -245,9 +245,16 @@ let tip = null, tipFor = null;
 function showTip(btn) {
   const hint = btn.closest('.s-label')?.querySelector(':scope > .s-hint');
   if (!hint?.textContent) return;
-  const host = btn.closest('dialog, .w-menu') || document.body;
-  if (!tip) { tip = document.createElement('div'); tip.className = 's-tip'; tip.setAttribute('role', 'tooltip'); tip.id = 's-tip'; }
+  // The popup lives in the browser's top layer (a popover), so it shows over everything and is
+  // never cut off by the panel it belongs to. Older browsers: inside the panel, as before.
+  const top = typeof HTMLElement.prototype.showPopover === 'function';
+  const host = top ? document.body : (btn.closest('dialog, .w-menu') || document.body);
+  if (!tip) {
+    tip = document.createElement('div'); tip.className = 's-tip'; tip.setAttribute('role', 'tooltip'); tip.id = 's-tip';
+    if (top) tip.popover = 'manual';
+  }
   if (tip.parentNode !== host) host.append(tip);
+  if (top && !tip.matches(':popover-open')) tip.showPopover();
   tip.textContent = hint.textContent;
   tipFor = btn;
   btn.setAttribute('aria-describedby', 's-tip');
@@ -268,6 +275,8 @@ function showTip(btn) {
 function hideTip(btn) {
   if (tipFor !== btn || !tip) return;
   tip.classList.remove('show'); tipFor = null;
+  // out of the top layer once it has faded (unless it was shown again meanwhile)
+  setTimeout(() => { if (!tipFor && tip.matches?.(':popover-open')) tip.hidePopover(); }, 200);
 }
 
 export function tidyHints(root) {

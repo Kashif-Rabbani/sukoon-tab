@@ -62,8 +62,9 @@ async function checkFolder(dir) {
   if (compareVersions(m.version, mine) !== 0) throw new Error(`That folder has BetterTab ${m.version}, but ${mine} is running. Pick the folder BetterTab is loaded from (see Details on the extensions page).`);
 }
 
-/** The BetterTab folder, with permission to edit it. Must start from a click (the browser asks). */
-async function folderToUpdate() {
+/** The BetterTab folder, with permission to edit it. Must start from a click (the browser asks).
+    beforePick: shown before the folder picker opens (says which folder to choose); false cancels. */
+async function folderToUpdate(beforePick) {
   let dir = await savedFolder();
   if (dir) {
     const perm = await dir.queryPermission({ mode: 'readwrite' });
@@ -72,6 +73,7 @@ async function folderToUpdate() {
       try { await checkFolder(dir); return dir; } catch { dir = null; } // moved or replaced: ask again
     }
   }
+  if (beforePick && !(await beforePick())) throw new DOMException('Cancelled', 'AbortError');
   dir = await window.showDirectoryPicker({ id: 'bettertab', mode: 'readwrite' });
   await checkFolder(dir);
   await saveFolder(dir);
@@ -122,25 +124,26 @@ export async function writeFiles(dir, files, onProgress) {
 }
 
 /**
- * Install release rel ({ version, download }). onStep(text) reports progress.
+ * Install release rel ({ version, download }). onStep(text, fraction) reports progress
+ * (fraction 0–1 of the whole update, or null while waiting on you).
  * Resolves just before BetterTab reloads itself; throws an Error with a message for the person.
  */
-export async function installUpdate(rel, onStep = () => {}) {
+export async function installUpdate(rel, onStep = () => {}, { beforePick } = {}) {
   if (!canUpdateInPlace()) throw new Error('This browser can’t update BetterTab in place. Use Download instead.');
   if (!/\.zip(\?|$)/i.test(rel.download || '')) throw new Error('This release has no zip to install. Use Download instead.');
-  onStep('Choose your BetterTab folder…');
-  const dir = await folderToUpdate();
-  onStep('Downloading…');
-  const buf = await download(rel.download, (f) => onStep(`Downloading… ${Math.round(f * 100)}%`));
-  onStep('Unpacking…');
+  onStep('Choose your BetterTab folder…', null);
+  const dir = await folderToUpdate(beforePick);
+  onStep('Downloading…', 0);
+  const buf = await download(rel.download, (f) => onStep(`Downloading… ${Math.round(f * 100)}%`, f * 0.7));
+  onStep('Unpacking…', 0.72);
   const files = stripTop(await unzip(buf));
   let m = null;
   try { m = JSON.parse(new TextDecoder().decode(files.get('manifest.json'))); } catch { /* checked below */ }
   if (!m || m.name !== 'BetterTab') throw new Error('The download isn’t a BetterTab release.');
   if (compareVersions(m.version, await currentVersion()) <= 0) throw new Error(`The download is BetterTab ${m.version}, which isn’t newer than what you have.`);
-  onStep('Installing…');
-  await writeFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`));
+  onStep('Installing…', 0.75);
+  await writeFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`, 0.75 + f * 0.25));
   await store.set({ [JUST_UPDATED]: m.version }); // the next new tab says "Updated to …"
-  onStep('Restarting BetterTab…');
+  onStep('Restarting BetterTab…', 1);
   setTimeout(() => chrome.runtime.reload(), 600);
 }
