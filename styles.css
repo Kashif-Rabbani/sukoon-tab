@@ -2839,3 +2839,9 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 }
 .upd-x:hover { background: rgba(255,255,255,.12); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .upd-note { transition-duration: .01s; } }
+/* "Update now": progress and errors show in the notice's own line */
+.upd-note button.upd-btn { border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; }
+.upd-note button.upd-btn:disabled { opacity: .55; cursor: default; }
+.upd-note.busy .upd-x { display: none; }
+.upd-sub.upd-err { color: #ffb4ab; }
+.upd-note.upd-done { padding-right: 16px; }

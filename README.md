@@ -14,7 +14,7 @@
 <p align="center"><img src="assets/screenshot.jpg" width="820" alt="BetterTab: a large clock sitting behind rolling hills at dusk, with a search bar and a small dock of apps below"></p>
 
 <p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab-v1.zip"><img src="https://img.shields.io/badge/Download-BetterTab%20v1-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab v1"></a>
+  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip"><img src="https://img.shields.io/badge/Download-BetterTab-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab"></a>
 </p>
 
 <p align="center"><b>Set up in about a minute:</b></p>
@@ -86,7 +86,7 @@ A few ideas guide every decision:
 
 BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes about a minute.
 
-1. **Download it.** Click **[Download BetterTab v1](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab-v1.zip)**, or get `BetterTab-v1.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
+1. **Download it.** Click **[Download BetterTab](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
 2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
 3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode** with the switch in the top-right corner.
@@ -99,9 +99,13 @@ That's it. The BetterTab icon now appears in your extensions list.
 
 ### Updating
 
-BetterTab tells you when a new release is out: a small notice appears in the corner of the new tab with **What's new** and **Download**. (Browsers don't update extensions loaded with *Load unpacked* by themselves, so the steps below are still yours to do.)
+BetterTab tells you when a new release is out: a small notice appears in the corner of the new tab.
 
-Download the new release, unzip it over the old folder (or into a new one), then press the **↻ reload** button on BetterTab's card in `chrome://extensions`. Your settings, notes and wallpapers are kept, because they live in the browser, not in the folder.
+**One click:** press **Update now**. The first time, your browser asks you to pick your `BetterTab` folder and allow BetterTab to edit it (it remembers the folder after that). BetterTab then downloads the release from GitHub, puts the new files in that folder and restarts itself. You can also start it from **Settings → About → Update now**.
+
+**By hand:** download the new release, unzip it over the old folder, then press the **↻ reload** button on BetterTab's card in `chrome://extensions`.
+
+Either way your settings, notes and wallpapers are kept, because they live in the browser, not in the folder.
 
 If you cloned the repository instead, just `git pull` and press reload.
 

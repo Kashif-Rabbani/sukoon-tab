@@ -14,6 +14,7 @@ import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
+import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -1711,6 +1712,19 @@ const SETTINGS = [
           { label: 'Releases', onClick: () => window.open(`https://github.com/${REPO}/releases`, '_blank', 'noopener') },
         ],
       },
+      {
+        type: 'buttons', label: 'Install updates here', when: () => canUpdateInPlace(),
+        hint: () => (updateFolder ? `Into your “${updateFolder}” folder. Update now installs the latest version.` : 'Update now asks for your BetterTab folder once, then installs from GitHub'),
+        buttons: [
+          { label: 'Update now', kind: 'primary', onClick: async () => {
+            try { updateFound = await checkForUpdate({ force: true, ignoreDismissed: true }); } catch { updateFound = null; }
+            if (!updateFound) { updateHint = `You have the latest version (${appVersion})`; settingsUI.refresh(); return; }
+            showUpdate({ again: true });
+            await runUpdate(updateFound, $('#updNote'), null);
+          } },
+          { label: 'Forget folder', onClick: async () => { await forgetFolder(); updateFolder = ''; settingsUI.refresh(); } },
+        ],
+      },
     ],
   },
 ];
@@ -2698,7 +2712,8 @@ async function addGoogleFolder() {
 }
 
 /* ---------- "A new version is out" (js/updates.js) ---------- */
-let appVersion = '', updateFound = null, updateHint = 'Checks for a new version once a day';
+let appVersion = '', updateFound = null, updateHint = 'Checks for a new version once a day', updateFolder = '';
+folderName().then((n) => { updateFolder = n; }).catch(() => {});
 currentVersion().then((v) => { appVersion = v; });
 function hideUpdate() {
   const el = $('#updNote');
@@ -2716,15 +2731,52 @@ async function showUpdate({ again = false } = {}) {
   el.id = 'updNote';
   el.className = 'upd-note';
   el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="upd-text"><b></b><span>Download it, unzip it over your BetterTab folder, then press ↻ on the extensions page.</span></div>
-    <div class="upd-btns"><a class="upd-btn" target="_blank" rel="noopener" data-k="notes">What’s new</a><a class="upd-btn primary" target="_blank" rel="noopener" data-k="dl">Download</a></div>
+  const inPlace = canUpdateInPlace();
+  el.innerHTML = `<div class="upd-text"><b></b><span class="upd-sub"></span></div>
+    <div class="upd-btns">${inPlace ? '<button type="button" class="upd-btn primary" data-k="go">Update now</button>' : ''}<a class="upd-btn" target="_blank" rel="noopener" data-k="notes">What’s new</a><a class="upd-btn${inPlace ? '' : ' primary'}" target="_blank" rel="noopener" data-k="dl">Download</a></div>
     <button type="button" class="upd-x" aria-label="Dismiss until the next version" title="Dismiss until the next version"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>`;
   el.querySelector('b').textContent = `BetterTab ${rel.version} is out`;
   el.querySelector('[data-k="notes"]').href = rel.notes;
   el.querySelector('[data-k="dl"]').href = rel.download;
+  const sub = el.querySelector('.upd-sub');
+  sub.textContent = inPlace
+    ? 'One click installs it. Your settings, notes and wallpapers stay.'
+    : 'Download it, unzip it over your BetterTab folder, then press ↻ on the extensions page.';
+  el.querySelector('[data-k="go"]')?.addEventListener('click', (e) => runUpdate(rel, el, e.currentTarget));
   el.querySelector('.upd-x').addEventListener('click', () => { dismissUpdate(rel.version); hideUpdate(); });
   document.body.append(el);
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+}
+
+// "Update now" (js/updater.js): writes the new release into the BetterTab folder, then reloads.
+async function runUpdate(rel, note, btn) {
+  const sub = note?.querySelector('.upd-sub');
+  const say = (t, bad = false) => { if (sub) { sub.textContent = t; sub.classList.toggle('upd-err', bad); } else if (bad) uiAlert({ title: 'Couldn’t update', message: t }); };
+  if (btn) btn.disabled = true;
+  note?.classList.add('busy');
+  try {
+    await installUpdate(rel, (t) => say(t));
+  } catch (e) {
+    note?.classList.remove('busy');
+    if (btn) btn.disabled = false;
+    if (e?.name === 'AbortError') { say('One click installs it. Your settings, notes and wallpapers stay.'); return; } // closed the folder picker
+    say(`${e?.message || 'The update didn’t finish.'} You can also use Download.`, true);
+  }
+}
+// After an update: one quiet line on the next new tab.
+async function sayUpdated() {
+  const v = (await store.get(JUST_UPDATED))[JUST_UPDATED];
+  if (!v) return;
+  store.remove(JUST_UPDATED);
+  if (v !== appVersion && v !== (await currentVersion())) return; // didn't take (e.g. not reloaded from that folder)
+  const el = document.createElement('div');
+  el.className = 'upd-note upd-done';
+  el.setAttribute('role', 'status');
+  el.innerHTML = '<div class="upd-text"><b></b><span>Your settings, notes and wallpapers are all here.</span></div>';
+  el.querySelector('b').textContent = `Updated to BetterTab ${v}`;
+  document.body.append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+  setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 400); }, 5000);
 }
 
 async function boot() {
@@ -2754,6 +2806,7 @@ async function boot() {
   setTimeout(showClockFirst, 1500); // a wallpaper that never loads still gets its clock
   setTimeout(showWidgetsFirst, 1500); // and widgets show even if something above got stuck
   setTimeout(() => showUpdate(), 1500); // after the page has settled
+  setTimeout(() => sayUpdated(), 900);
 
   setTimeout(() => { booted = true; }, 600);
   // Notes opens from its tile, search or a folder via #notes.
