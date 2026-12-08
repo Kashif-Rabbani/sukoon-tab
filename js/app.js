@@ -9,15 +9,10 @@ import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
-import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { openTabGroups, tabGroupsAvailable, mountTabBoard } from './tabgroups.js';
 import { sweep as sukoonSweep, DEFAULT_MINUTES as SUKOON_MINUTES, DEFAULT_SITES as SUKOON_SITES } from './sukoon.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
-
-// Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
-const NOTES_URL = new URL('newtab.html#notes', location.href).href;
-const notesApp = () => ({ id: 'notes_' + Math.random().toString(36).slice(2, 8), name: 'Notes', url: NOTES_URL, builtin: 'notes', icon: { kind: 'builtin', source: 'custom' } });
 import {
   listWallpapers, getWallpaper, putWallpaper, deleteWallpaper, clearWallpapers,
 } from './wallstore.js';
@@ -100,13 +95,9 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
 function normalize(st) {
   st = migrate(st);
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
-  // Notes sits in every mode once by default; after that, removing it is respected.
-  for (const p of st.profiles) {
-    p.apps = p.apps || [];
-    if (!st.notesAdded && !p.apps.some((a) => a.builtin === 'notes')) p.apps.push(notesApp());
-    for (const a of p.apps) if (a.builtin === 'notes') a.url = NOTES_URL; // the extension's address can change
-  }
-  st.notesAdded = true;
+  // The Notes app is gone: drop its tile. Saved notes stay in storage and in backups.
+  for (const p of st.profiles) p.apps = (p.apps || []).filter((a) => a.builtin !== 'notes');
+  delete st.notesAdded;
   // The search bar shows or hides per mode (from the old shared switch).
   for (const p of st.profiles) {
     if (p.showSearch === undefined) p.showSearch = st.settings.searchOn !== false;
@@ -220,7 +211,7 @@ function applyTypeStyle() {
   root.setProperty('--clock-scale', st.clockScale / 100);
   root.setProperty('--clock-weight', st.clockWeight);
   root.setProperty('--wall-blur', st.wallBlur || 0);
-  setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
+  setClock24(st.clock24); // widgets follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
   document.body.classList.toggle('clock-glass', st.clockStyle !== 'classic');
@@ -564,7 +555,6 @@ const dock = $('#dock');
 const tip = $('#tip');
 
 function iconSrc(app) {
-  if (app.builtin === 'notes') return NOTES_ICON;
   return iconCache.get(app.id) || letterTile(app.name);
 }
 
@@ -1287,7 +1277,6 @@ async function renderPopular({ fan = false } = {}) {
   const cache = await loadPopIcons();
   const grid = $('#popGrid');
   grid.innerHTML = '';
-  grid.append(notesPopItem());
   for (const [name, url] of POPULAR[popSet]) {
     const host = hostOf(url);
     const mine = have.get(host);
@@ -1348,29 +1337,6 @@ function popAnim(b, added) {
   { duration: added ? 420 : 300, easing: 'cubic-bezier(.3,1.4,.5,1)' });
 }
 
-// "Notes" in the add sheet: ticked when it's on the bar; tap to add it back or take it off.
-function notesPopItem() {
-  const b = document.createElement('button');
-  b.type = 'button';
-  const sync = () => {
-    const on = profile().apps.some((a) => a.builtin === 'notes');
-    b.className = 'pop-item builtin' + (on ? ' added' : '');
-    b.title = on ? 'Remove Notes from your bar' : 'Add Notes';
-    b.setAttribute('aria-pressed', String(on));
-  };
-  b.innerHTML = `<span class="pop-icon full"><img alt="" src="${NOTES_ICON}"></span><span class="pop-name">Notes</span><span class="pop-tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
-  b.addEventListener('click', async () => {
-    const apps = profile().apps;
-    const i = apps.findIndex((a) => a.builtin === 'notes');
-    if (i >= 0) apps.splice(i, 1); else apps.push(notesApp());
-    popAnim(b, i < 0);
-    sync();
-    save();
-    await renderDock();
-  });
-  sync();
-  return b;
-}
 
 function renderWidgetCards() {
   const box = $('#widgetCards');
@@ -1602,7 +1568,7 @@ const SETTINGS = [
         ],
       },
       {
-        type: 'buttons', label: 'Start over', hint: 'Apps, modes, widgets, notes, wallpapers and settings',
+        type: 'buttons', label: 'Start over', hint: 'Apps, modes, widgets, wallpapers and settings',
         buttons: [{ label: 'Reset everything', kind: 'danger-ghost', onClick: resetEverything }],
       },
     ],
@@ -1649,7 +1615,7 @@ async function exportBackup() {
 async function resetEverything() {
   if (!(await uiConfirm({
     title: 'Reset everything?',
-    message: 'Sukoon Tab goes back to brand new. Apps, modes, widgets, notes, wallpapers and settings are removed. This can’t be undone.',
+    message: 'Sukoon Tab goes back to brand new. Apps, modes, widgets, wallpapers and settings are removed. This can’t be undone.',
     confirmLabel: 'Reset everything',
     danger: true,
   }))) return;
@@ -2218,9 +2184,8 @@ async function boot() {
   // Clear data left by removed features (Keep watching, Gmail, updater, weather, sign-ins).
   store.getAll().then((all) => store.remove(Object.keys(all).filter((k) => /^(watch|gacc|upd|wx|pinterest|gitlab|jira):/.test(k))));
   const got = await store.get('state');
-  const firstNotes = !got.state?.notesAdded; // Notes was just added to the bar: keep that
   state = normalize(got.state?.profiles ? got.state : freshState());
-  if (state !== got.state || firstNotes) await store.set({ state });
+  if (state !== got.state) await store.set({ state });
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
   document.body.dataset.mode = state.activeProfile;
@@ -2252,14 +2217,6 @@ async function boot() {
   setTimeout(showWidgetsFirst, 1500); // and widgets show even if something above got stuck
 
   setTimeout(() => { booted = true; }, 600);
-  // Notes opens from its tile, search or a folder via #notes.
-  const notesFromHash = () => {
-    if (location.hash !== '#notes') return;
-    history.replaceState(null, '', location.pathname + location.search);
-    openNotes();
-  };
-  addEventListener('hashchange', notesFromHash);
-  notesFromHash();
   // Keep several open tabs in sync.
   store.onChange(async (changes) => {
     if (!changes.state || selfWrite) return;

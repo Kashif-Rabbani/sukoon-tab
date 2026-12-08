@@ -1,4 +1,4 @@
-// One 12/24-hour choice for every time on the page: the clock, widgets, weather and Notes.
+// One 12/24-hour choice for every time on the page: the clock and the widgets.
 // 12-hour by default; Settings → Clock → "24-hour time" switches everything.
 let h24 = false;
 export const setClock24 = (v) => { h24 = !!v; };
