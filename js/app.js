@@ -2025,6 +2025,26 @@ function renderClockColors(el) {
 
 addEventListener('resize', () => { clearTimeout(readWallBrightness.t); readWallBrightness.t = setTimeout(readWallBrightness, 300); });
 
+// Opening a new tab: the clock starts held (hidden, class="time clock-hold" in newtab.html) and
+// rises only once it's in its real place: the wallpaper has loaded (its size sets the clock's spot
+// and size, its brightness the colour) and the fonts are in. Showing it before then made it jump.
+let clockShown = false;
+function showClockFirst() {
+  if (clockShown) return;
+  clockShown = true;
+  const time = $('.time');
+  const fonts = document.fonts?.ready || Promise.resolve();
+  Promise.race([fonts, wait(600)]).then(() => {
+    applyClockTop();
+    requestAnimationFrame(() => {
+      time.classList.remove('clock-hold');
+      time.style.animation = 'none'; // start the rise from the top now that it's visible
+      void time.offsetWidth;
+      time.style.animation = '';
+    });
+  });
+}
+
 // Same entrance as a new tab: the clock rises into its place for this picture.
 function replayClockEntrance() {
   const time = $('.time');
@@ -2094,6 +2114,7 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
     applyClockTop();
     if (sdlg.open) settingsUI.refresh();
     onShow?.();
+    showClockFirst(); // first load only: the clock appears now, in its place
   }
   requestAnimationFrame(() => {
     if (rise) {
@@ -2613,6 +2634,18 @@ function updateWidgetBounds() {
 }
 addEventListener('resize', updateWidgetBounds);
 new ResizeObserver(updateWidgetBounds).observe(dockStack);
+// Opening a tab: the widgets are placed once, with everything around them ready, then fade in.
+let widgetsShown = false;
+function showWidgetsFirst() {
+  if (widgetsShown) return;
+  widgetsShown = true;
+  updateWidgetBounds(); // measures the bar and Keep watching, then lays the widgets out
+  requestAnimationFrame(() => {
+    widgetLayer.classList.add('w-enter');
+    widgetLayer.classList.remove('w-hold');
+    setTimeout(() => widgetLayer.classList.remove('w-enter'), 600);
+  });
+}
 const widgets = createWidgetLayer({
   layer: widgetLayer,
   getList: () => (profile().widgets = profile().widgets || []),
@@ -2707,11 +2740,14 @@ async function boot() {
   applySearchOn(); searchUI.refresh();
   tick();
   renderProfiles();
-  widgets.render();
   await renderDock();
-  renderContinue();
+  // The widgets' area ends above the bar and Keep watching: lay them out once those are drawn.
+  await renderContinue().catch(() => {});
+  showWidgetsFirst();
   refreshWeather();
   addGoogleFolder();
+  setTimeout(showClockFirst, 1500); // a wallpaper that never loads still gets its clock
+  setTimeout(showWidgetsFirst, 1500); // and widgets show even if something above got stuck
   setTimeout(() => showUpdate(), 1500); // after the page has settled
 
   setTimeout(() => { booted = true; }, 600);

@@ -12,7 +12,7 @@
   <img class="wall" id="wallBg" alt="" draggable="false">
   <div class="sky-shade"></div>
 
-  <section class="time" aria-live="off">
+  <section class="time clock-hold" aria-live="off"><!-- held until placed: see showClockFirst in app.js -->
     <div class="date" id="date">
       <span id="dateText"></span>
       <span class="weather" id="weather" hidden>
@@ -28,7 +28,7 @@
   <div class="night-shade"></div>
 
   <!-- Floating widgets (above the wallpaper, below the bar and settings) -->
-  <div class="widget-layer" id="widgetLayer"></div>
+  <div class="widget-layer w-hold" id="widgetLayer"></div><!-- held until placed: see showWidgetsFirst in app.js -->
 
   <header class="topbar">
     <nav class="profiles" id="profiles" aria-label="Mode"></nav>

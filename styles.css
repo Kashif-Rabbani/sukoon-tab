@@ -62,7 +62,10 @@ body.night .night-shade { opacity: 1; }
   animation: rise 1.4s var(--ease) both;
 }
 @keyframes rise { from { transform: translateY(9vh); opacity: 0; } to { transform: none; opacity: 1; } }
-/* Wallpaper switches hide the clock for one frame so its new size and place aren't seen until the rise. */
+/* the date line keeps the same height when the weather appears in it, so the clock below doesn't move */
+.date { min-height: 1.3em; }
+/* Wallpaper switches hide the clock for one frame so its new size and place aren't seen until the rise.
+   A new tab also starts with it held, until it's placed (showClockFirst in app.js). */
 .time.clock-hold { animation: none !important; opacity: 0 !important; }
 .time.clock-hold > * { transition: none !important; }
 .date {
@@ -1209,6 +1212,13 @@ dialog.settings .mode-list { margin-top: 8px; }
 body.dragging-widget { user-select: none; cursor: grabbing; }
 /* widgets hidden with the top-right button */
 .widget-layer.hidden-widgets { opacity: 0; pointer-events: none; }
+/* Opening a tab: widgets stay unseen until the bar and Keep watching are in place and the widgets
+   have been laid out once (showWidgetsFirst in app.js), so they never jump. Then each fades in on
+   its own (fading the layer itself would switch off the widgets' frosted glass while it fades). */
+.widget-layer.w-hold { visibility: hidden; }
+.widget-layer.w-enter .widget { animation: w-in .4s var(--ease) both; }
+@keyframes w-in { from { opacity: 0; } } /* a fade only: no movement at all */
+@media (prefers-reduced-motion: reduce) { .widget-layer.w-enter .widget { animation: none; } }
 .widget-layer.hidden-widgets .widget { pointer-events: none; }
 
 /* =====================================================================
