@@ -16,6 +16,10 @@
     "alarms",
     "system.memory"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "icons": {
     "16": "assets/icon16.png",
     "32": "assets/icon32.png",

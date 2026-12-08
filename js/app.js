@@ -5,7 +5,7 @@ import {
   iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE,
 } from './icons.js';
 import { buildSettings } from './settings-ui.js';
-import { uiConfirm, uiAlert } from './ui-dialog.js';
+import { uiConfirm, uiAlert, uiPrompt } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
@@ -2063,7 +2063,71 @@ async function renderWallGrid() {
   add.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg><span>Add your own</span>';
   add.title = 'Use a photo from your computer';
   add.addEventListener('click', () => wallFile.click());
-  grid.append(add);
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'wall-item wall-add wall-link';
+  link.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></g></svg><span>From a link</span>';
+  link.title = 'Use a picture from the web, by its address';
+  link.addEventListener('click', wallFromLink);
+  grid.append(add, link);
+}
+
+// "From a link": the picture is downloaded once and kept like a photo you added.
+// Chrome asks you to allow that one site; the access is given back as soon as the picture is saved.
+async function wallFromLink() {
+  const parse = (text) => {
+    try {
+      const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : 'https://' + text);
+      return /^https?:$/.test(u.protocol) ? u : null;
+    } catch { return null; }
+  };
+  const perms = globalThis.chrome?.permissions;
+  let asked = Promise.resolve(true);
+  const text = await uiPrompt({
+    title: 'Wallpaper from a link',
+    message: 'Paste the address of a picture. Right-click a picture on any site and choose Copy Image Address.',
+    placeholder: 'https://example.com/photo.jpg',
+    // Chrome only shows its "allow this site" prompt straight from a click, so ask here.
+    onSubmit: (t) => { const u = parse(t); if (u && perms) asked = perms.request({ origins: [u.origin + '/*'] }); },
+  });
+  if (!text) return;
+  const url = parse(text);
+  if (!url) {
+    uiAlert({ title: 'That isn’t a web address', message: 'Paste a link that starts with https://' });
+    return;
+  }
+  const origins = [url.origin + '/*'];
+  if (!(await asked.catch(() => false))) {
+    uiAlert({ title: 'Picture not added', message: `Sukoon Tab needs your OK to download from ${url.hostname}.` });
+    return;
+  }
+  const label = $('.wall-link span');
+  if (label) label.textContent = 'Adding…';
+  try {
+    const get = (credentials) => fetch(url.href, { credentials, referrerPolicy: 'no-referrer', cache: 'no-store' });
+    const isImage = (res) => res.ok && (res.headers.get('content-type') || '').toLowerCase().startsWith('image/');
+    let r = await get('omit');
+    // Sites behind a bot check (Cloudflare and the like) want the pass they gave you when you opened
+    // the picture yourself: try once more with that site's own cookies, sent only to that site.
+    if (!isImage(r)) r = await get('include');
+    const type = (r.headers.get('content-type') || '').toLowerCase();
+    if (r.status === 403 || r.status === 503) throw new Error(`${url.hostname} checks for bots. Open the picture in a tab once, then try again. Or save it and use Add your own.`);
+    if (!r.ok) throw new Error(`The site answered ${r.status}.`);
+    if (!type.startsWith('image/')) throw new Error('That link is a page, not a picture. Right-click the picture itself and choose Copy Image Address.');
+    const blob = await r.blob();
+    if (blob.size > 40 * 2 ** 20) throw new Error('That picture is over 40 MB.');
+    const name = decodeURIComponent(url.pathname.split('/').pop() || '') || url.hostname;
+    const rec = await photoWallpaper(new File([blob], name, { type }));
+    await putWallpaper(rec);
+    useWallpaper(rec.id);
+  } catch (e) {
+    const msg = e?.name === 'TypeError' ? `Couldn’t download from ${url.hostname}. Check the link, or save the picture and use Add your own.`
+      : e?.message?.endsWith('.') ? e.message : 'Check the link points to a JPG, PNG or WebP picture.';
+    uiAlert({ title: 'Can’t use this picture', message: msg });
+  } finally {
+    perms?.remove({ origins }).catch(() => {}); // no lasting access to that site
+    renderWallGrid();
+  }
 }
 
 // One file picker for "Add your own" that outlives grid redraws.

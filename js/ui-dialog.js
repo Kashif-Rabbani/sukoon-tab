@@ -1,6 +1,7 @@
 // In-app pop-ups that replace the browser's confirm() and alert().
 //   if (await uiConfirm({ title, message, confirmLabel: 'Delete', danger: true })) …
 //   await uiAlert({ title, message });
+//   const text = await uiPrompt({ title, message, placeholder, onSubmit }); // null when cancelled
 
 const CSS = `
 dialog.ui-pop {
@@ -29,6 +30,8 @@ dialog.ui-pop p { margin: 0; }
 .ui-pop .ui-ok:hover { background: rgba(255,255,255,.85); }
 .ui-pop .ui-ok.danger { background: #ff6b5e; color: #fff; }
 .ui-pop .ui-ok.danger:hover { background: #ff8379; }
+.ui-pop .ui-input { width: 100%; box-sizing: border-box; margin-top: 14px; padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font: 500 13.5px Inter, system-ui, sans-serif; outline: none; }
+.ui-pop .ui-input:focus { border-color: rgba(255,255,255,.4); }
 .ui-pop button:focus-visible { outline: 2px solid rgba(255,255,255,.8); outline-offset: 2px; }
 `;
 
@@ -41,12 +44,12 @@ function ensureStyle() {
   styled = true;
 }
 
-function open({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false, alertOnly = false }) {
+function open({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false, alertOnly = false, input = null, onSubmit = null }) {
   ensureStyle();
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'ui-pop';
-    d.innerHTML = `<h3></h3><p></p><div class="ui-actions">${alertOnly ? '' : '<button type="button" class="ui-cancel"></button>'}<button type="button" class="ui-ok"></button></div>`;
+    d.innerHTML = `<h3></h3><p></p>${input ? '<input class="ui-input" type="text" spellcheck="false" autocomplete="off">' : ''}<div class="ui-actions">${alertOnly ? '' : '<button type="button" class="ui-cancel"></button>'}<button type="button" class="ui-ok"></button></div>`;
     d.querySelector('h3').textContent = title || '';
     d.querySelector('p').textContent = message || '';
     const ok = d.querySelector('.ui-ok');
@@ -54,17 +57,20 @@ function open({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', dan
     if (danger) ok.classList.add('danger');
     const cancel = d.querySelector('.ui-cancel');
     if (cancel) cancel.textContent = cancelLabel;
+    const field = d.querySelector('.ui-input');
+    if (field) { field.placeholder = input.placeholder || ''; field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } }); }
     let result = false;
-    const finish = (v) => { result = v; d.close(); };
+    const finish = (v) => { result = v && field ? field.value.trim() || false : v; if (result && onSubmit) onSubmit(result); d.close(); }; // onSubmit runs inside the click, for APIs that need one
     ok.addEventListener('click', () => finish(true));
     cancel?.addEventListener('click', () => finish(false));
     d.addEventListener('click', (e) => { if (e.target === d) finish(alertOnly); }); // click outside = cancel
-    d.addEventListener('close', () => { d.remove(); resolve(alertOnly ? true : result); });
+    d.addEventListener('close', () => { d.remove(); resolve(alertOnly ? true : field ? result || null : result); });
     document.body.append(d);
     d.showModal();
-    (danger && cancel ? cancel : ok).focus();      // safe default for destructive actions
+    (field || (danger && cancel ? cancel : ok)).focus();      // safe default for destructive actions
   });
 }
 
 export const uiConfirm = (opts) => open(opts);
+export const uiPrompt = (opts) => open({ confirmLabel: 'Add', ...opts, input: { placeholder: opts.placeholder } });
 export const uiAlert = (opts) => open({ confirmLabel: 'OK', ...opts, alertOnly: true });

@@ -27,7 +27,7 @@
 <p align="center"><img src="assets/screenshot-smart.jpg" width="720" alt="Smart view: tabs sorted into Mail, Calendar, Code, AI, Docs and more, with GitHub tabs grouped together"></p>
 
 **A quiet home screen.**
-- Glass clock tucked behind the landscape of four built-in wallpapers, or your own photo
+- Glass clock tucked behind the landscape of four built-in wallpapers, or your own photo (from your computer or a link)
 - Widgets: This computer (memory), World clock, To-do, Calendar, Sticky note
 
 ## Install
@@ -43,7 +43,7 @@ Works the same in Edge, Brave, Arc, Opera and Vivaldi. To update: `git pull`, th
 
 ## Privacy
 
-Local only: no server, no account, no analytics. Settings, wallpapers and tab data stay in your browser. It makes no network requests of its own and has no host permissions.
+Local only: no server, no account, no analytics. Settings, wallpapers and tab data stay in your browser. It makes no network requests of its own. The one exception is a wallpaper you add from a link: Chrome asks you to allow that one site, the picture is downloaded once, and the access is removed right after.
 
 | Permission | Why |
 | --- | --- |
@@ -52,6 +52,7 @@ Local only: no server, no account, no analytics. Settings, wallpapers and tab da
 | `system.memory` | Memory in use (totals only) |
 | `storage`, `unlimitedStorage` | Settings, notes and wallpapers |
 | `favicon` | Site icons from Chrome's own cache |
+| Optional: one site at a time | Download a wallpaper from a link you paste; asked each time, removed after |
 
 ## Development
 
