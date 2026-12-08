@@ -2085,7 +2085,7 @@ async function wallFromLink() {
   let asked = Promise.resolve(true);
   const text = await uiPrompt({
     title: 'Wallpaper from a link',
-    message: 'Paste the address of a picture. Right-click a picture on any site and choose Copy Image Address.',
+    message: 'Paste the address of a picture (right-click it on any site, then Copy Image Address). Chrome then asks to let Sukoon Tab “read and change your data” on that site: that’s Chrome’s wording for any download. It’s used only to fetch this one picture, and the access is removed right after.',
     placeholder: 'https://example.com/photo.jpg',
     // Chrome only shows its "allow this site" prompt straight from a click, so ask here.
     onSubmit: (t) => { const u = parse(t); if (u && perms) asked = perms.request({ origins: [u.origin + '/*'] }); },
