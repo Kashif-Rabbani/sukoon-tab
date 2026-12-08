@@ -951,7 +951,9 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
 }
 .sp-mode[hidden] { display: none; }
 .profiles[hidden] { display: none; }
-#widgetsBtn { margin-left: auto; } /* stays top-right even when the mode switcher is hidden */
+#tabsBtn { margin-left: auto; margin-right: 10px; }
+#tabsBtn[hidden] + #widgetsBtn, #widgetsBtn { margin-left: auto; } /* stays top-right even when the mode switcher is hidden */
+#tabsBtn:not([hidden]) + #widgetsBtn { margin-left: 0; }
 #nightBtn { margin-left: 10px; }
 
 /* =====================================================================
@@ -2860,7 +2862,418 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 }
 .upd-x:hover { background: rgba(255,255,255,.12); color: #fff; }
 .upd-note.busy .upd-x { visibility: hidden; }
-/* lines in a confirm dialog can break (e.g. the "Choose your BetterTab folder" steps) */
+/* lines in a confirm dialog can break (e.g. the "Choose your Sukoon Tab folder" steps) */
 .ui-pop p { white-space: pre-line; }
 @media (prefers-reduced-motion: reduce) { .upd-note { transition-duration: .01s; } }
 /* "Update now": progress and errors show in the notice's own line */
+
+/* ============================ tab groups overlay (js/tabgroups.js) ============================ */
+.tg-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; }
+.tg-scrim { position: absolute; inset: 0; background: rgba(0, 8, 10, .32); opacity: 0; transition: opacity .3s ease; }
+.tg-panel {
+  position: relative; display: flex; flex-direction: column;
+  width: min(1240px, calc(100vw - 48px)); height: calc(100vh - 80px);
+  color: var(--text); background: rgba(8, 12, 14, .7);
+  border: 1px solid rgba(255,255,255,.1); border-radius: 24px;
+  backdrop-filter: blur(34px) saturate(160%); -webkit-backdrop-filter: blur(34px) saturate(160%);
+  box-shadow: 0 30px 90px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06);
+  opacity: 0; transform: translateY(16px) scale(.97);
+  transition: opacity .28s ease, transform .5s cubic-bezier(.3, 1.3, .45, 1);
+}
+.tg-overlay.in .tg-scrim { opacity: 1; }
+.tg-overlay.in .tg-panel { opacity: 1; transform: none; }
+.tg-head { display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px 24px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.tg-head h2 { margin: 0 auto 0 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.tg-filter {
+  width: min(320px, 40vw); height: 36px; padding: 0 14px; border-radius: 18px;
+  border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: inherit; font: inherit; font-size: 14px; outline: none;
+}
+.tg-filter:focus { border-color: rgba(255,255,255,.35); }
+.tg-loose { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.tg-close { width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: inherit; cursor: pointer; display: grid; place-items: center; }
+.tg-close:hover { background: rgba(255,255,255,.16); }
+.tg-grid {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 24px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; align-content: start;
+}
+.tg-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); margin-top: 18vh; }
+.tg-card {
+  display: flex; flex-direction: column; min-height: 0; max-height: 46vh;
+  border-radius: 16px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.07);
+  border-top: 3px solid var(--gc); overflow: hidden;
+}
+.tg-card-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 14px 8px; }
+.tg-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gc); flex: none; align-self: center; }
+.tg-card-head b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-card-head small { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tg-tabs { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; }
+.tg-tabs li { display: flex; align-items: center; border-radius: 9px; }
+.tg-tabs li:hover { background: rgba(255,255,255,.07); }
+.tg-tab {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 9px; align-items: center;
+  padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.tg-tab img { width: 16px; height: 16px; grid-row: span 2; border-radius: 3px; }
+.tg-t { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-h { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-x { flex: none; width: 26px; height: 26px; margin-right: 4px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; opacity: 0; }
+.tg-tabs li:hover .tg-x, .tg-x:focus-visible { opacity: 1; }
+.tg-x:hover { background: rgba(255,255,255,.12); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .tg-panel, .tg-scrim { transition: none; } }
+
+/* ---------- Glass clock (Settings → Clock → Style), the default ----------
+   After a phone's lock screen: the system's own rounded-cornered sans (San Francisco on a Mac,
+   Inter elsewhere), heavy and tightly set, with numerals like frosted glass: bright along the top
+   edge, clearer through the middle so the scene shows through, catching light again at the foot.
+   A soft shadow lifts it off the picture. Colour, dark, fade and size still apply. */
+body.clock-glass:not(.clock-mini) .clock {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, system-ui, sans-serif;
+  font-weight: clamp(300, calc(var(--clock-weight, 400) + 200), 900);
+  font-size: calc(max(150px, var(--wall-h, 100vh) * .36) * var(--clock-scale, 1)); /* as big as Classic, so the hills still cover its foot */
+  letter-spacing: -.035em;
+  font-feature-settings: 'tnum' 1, 'ss01' 1; /* even digits; SF's alternate (open) 6 and 9 */
+  line-height: .95;
+  padding: .1em max(.06em, 72px) .3em;
+  margin: -.12em 0 -.3em;
+  background:
+    linear-gradient(to bottom, #fff 0%, rgba(250,253,255,.94) 25%, rgba(236,246,250,.8) 55%, rgba(242,250,252,.86) 80%, rgba(255,255,255,.96) 97%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(255,255,255,.35)) drop-shadow(0 10px 34px rgba(0, 10, 20, .32));
+}
+body.clock-glass:not(.clock-mini) .date {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
+  font-weight: 600; letter-spacing: .005em;
+  font-size: calc(max(16px, var(--wall-h, 100vh) * .024) * var(--clock-scale, 1));
+  color: rgba(255,255,255,.88);
+  margin-bottom: 0;
+}
+body.clock-glass.clock-tint:not(.clock-mini) .clock {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--clock-fill) 30%, #fff) 0%,
+    color-mix(in srgb, var(--clock-fill) 70%, rgba(255,255,255,.8)) 24%,
+    color-mix(in srgb, var(--clock-fill) 60%, transparent) 54%,
+    color-mix(in srgb, var(--clock-fill) 75%, rgba(255,255,255,.6)) 80%,
+    color-mix(in srgb, var(--clock-fill) 40%, #fff) 97%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 1px 0 rgba(255,255,255,.3)) drop-shadow(0 0 40px color-mix(in srgb, var(--clock-fill) 30%, transparent)) drop-shadow(0 10px 30px rgba(0,0,0,.22));
+}
+body.clock-glass.clock-dark:not(.clock-mini) .clock {
+  background: linear-gradient(to bottom, rgba(18,22,26,.92) 0%, rgba(24,30,34,.78) 30%, rgba(30,36,40,.55) 60%, rgba(24,30,34,.75) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 1px 0 rgba(255,255,255,.45)) drop-shadow(0 8px 30px rgba(255,255,255,.25));
+}
+body.clock-glass.clock-dark:not(.clock-mini) .date { color: rgba(17, 20, 22, .82); }
+
+/* ---------- Liquid Glass widgets (with the Glass style) ----------
+   Lighter and clearer than the old smoked glass: the wallpaper glows through, a bright rim catches
+   light along the top edge, and a soft sheen sits in the upper corner. Dark and Clear looks and
+   widgets with their own theme are left as they are. */
+body.clock-glass .widget:not(.bg-dark):not(.bg-clear):not(.theme-own) {
+  background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.06) 38%, rgba(20,26,30,.16) 100%);
+  border: 1px solid rgba(255,255,255,.2);
+  backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.42),
+    inset 0 -1px 0 rgba(255,255,255,.1),
+    inset 1px 0 0 rgba(255,255,255,.08),
+    0 12px 32px rgba(0,0,0,.2);
+  text-shadow: 0 1px 6px rgba(0,0,0,.22);
+}
+body.clock-glass .widget:not(.bg-dark):not(.bg-clear):not(.theme-own)::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(120% 70% at 12% -10%, rgba(255,255,255,.22), transparent 55%);
+  mix-blend-mode: screen;
+}
+
+/* ---------- Night mode: dark ----------
+   Same page, turned down for the evening: the picture sinks into shadow (the hills still stand in
+   front of the clock), the clock glows softly instead of shining, and widgets turn to smoked glass. */
+body.night .night-shade { background: rgba(0, 4, 8, .62); }
+body.night .time { opacity: .82; }
+body.night.clock-glass:not(.clock-mini) .clock:not(.x) {
+  filter: drop-shadow(0 0 28px rgba(160, 200, 255, .12)) drop-shadow(0 8px 28px rgba(0, 0, 0, .4));
+}
+body.night .time .date { color: rgba(225, 232, 240, .7); }
+body.night .widget:not(.bg-clear) {
+  background: rgba(10, 14, 18, .62) !important;
+  border-color: rgba(255,255,255,.07) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 10px 28px rgba(0,0,0,.35) !important;
+  color: rgba(230, 236, 242, .86);
+}
+body.night .widget::after { display: none; }
+body.night .widget.theme-own { filter: brightness(.62) saturate(.8); }
+body.night .search { opacity: .5; transition: opacity .3s; }
+body.night .dock-stack:hover .search, body.night .search:focus-within { opacity: 1; }
+
+/* ---------- tab groups board (home view "Tab groups") ---------- */
+/* Sukoon status, per tab: resting (unloaded), live (open / playing), soon (rests next sweep), wait, keep */
+.tg-tab img { grid-row: auto; }
+.tg-s { font-size: 11.5px; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.tg-s:empty { display: none; }
+.tg-tabs li:is(.st-resting, .st-live, .st-soon) .tg-s::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.tg-tabs li.st-resting .tg-s { color: #8fa8ff; }
+.tg-tabs li.st-resting :is(img, .tg-t) { opacity: .45; filter: saturate(.3); }
+.tg-tabs li.st-live .tg-s { color: #34c759; }
+.tg-tabs li.st-soon .tg-s { color: #ff9f0a; }
+.tg-tabs li:hover .tg-s { display: none; }
+
+body.view-groups #dock { display: none; }
+.round-btn[hidden] { display: none; }
+.tab-board {
+  pointer-events: auto; align-self: center;
+  width: min(1180px, 94vw); margin: 0 0 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.tab-board[hidden] { display: none; }
+.tb-head { display: flex; align-items: center; gap: 12px; padding: 0 6px; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.35); }
+.tb-title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+.tb-sum { font-size: 13px; color: rgba(255,255,255,.72); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-filter {
+  width: 180px; height: 32px; padding: 0 14px; border-radius: 999px; outline: none;
+  border: 1px solid var(--stroke); background: var(--glass); color: #fff; font: inherit; font-size: 13px;
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+  transition: width .3s var(--ease), border-color .2s;
+}
+.tb-filter:focus { width: 240px; border-color: rgba(255,255,255,.4); }
+.tb-filter::placeholder { color: rgba(255,255,255,.6); }
+.tb-more {
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--stroke); background: var(--glass); color: #fff;
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+.tb-more:hover { background: rgba(255,255,255,.18); }
+.tb-row {
+  display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 8px;
+  scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent;
+  /* fade the edges so cards slide out of view instead of being cut */
+  mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+}
+.tb-row:has(> :only-child) { justify-content: center; }
+.tb-row .tg-card {
+  flex: 0 0 300px; max-height: min(34vh, 330px); scroll-snap-align: start;
+  background: rgba(20, 24, 28, .42); border: 1px solid rgba(255,255,255,.14); border-top: 3px solid var(--gc);
+  backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%);
+  box-shadow: 0 16px 44px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.1);
+  border-radius: 18px;
+}
+.tb-row .tg-empty { margin: 4vh auto; color: rgba(255,255,255,.8); }
+.tb-row .tg-tabs { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+body.night .tb-row .tg-card { background: rgba(6, 8, 10, .62); }
+@media (max-height: 760px) { .tb-row .tg-card { max-height: 28vh; } }
+
+/* board: rest buttons, Gmail accounts */
+.tb-rest-all {
+  height: 32px; padding: 0 12px 0 10px; border-radius: 999px; display: flex; align-items: center; gap: 6px; cursor: pointer;
+  border: 1px solid var(--stroke); background: var(--glass); color: #fff; font: inherit; font-size: 13px;
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+.tb-rest-all:hover, .tg-rest:hover { background: rgba(255,255,255,.18); }
+.tg-card-head { align-items: center; }
+.tg-rest {
+  flex: none; width: 24px; height: 24px; margin: -4px -4px -4px 0; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: none; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .15s;
+}
+.tg-rest[hidden] { display: none; }
+.tg-card:hover .tg-rest, .tg-rest:focus-visible { opacity: 1; }
+.tb-mail { display: flex; gap: 8px; overflow-x: auto; padding: 0 2px; scrollbar-width: none; }
+.tb-mail[hidden] { display: none; }
+.tb-acct {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 4px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--stroke); background: var(--glass); color: #fff; font: inherit; font-size: 13px;
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+.tb-acct:hover { background: rgba(255,255,255,.18); }
+.tb-acct.resting { opacity: .6; }
+.tb-av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; background: #ea4335; }
+.tb-acct:nth-child(4n+2) .tb-av { background: #4285f4; }
+.tb-acct:nth-child(4n+3) .tb-av { background: #34a853; }
+.tb-acct:nth-child(4n+4) .tb-av { background: #a142f4; }
+.tb-n { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: #fff; color: #111; font-size: 11.5px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.tb-n:empty { display: none; }
+@media (max-width: 900px) { .tb-sum { display: none; } }
+
+/* Tab groups view: a smaller clock, and the wallpaper frosted behind the groups */
+body.view-groups:not(.clock-mini) .clock,
+body.view-groups.clock-glass:not(.clock-mini) .clock { font-size: calc(max(110px, var(--wall-h, 100vh) * .24) * var(--clock-scale, 1)); }
+.tab-board { position: relative; }
+.tab-board::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  left: calc(50% - 50vw); width: 100vw; top: -56px; height: 100vh;
+  backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+  background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.18) 120px);
+  mask-image: linear-gradient(transparent, #000 72px); -webkit-mask-image: linear-gradient(transparent, #000 72px);
+}
+
+/* stats card: first in the row. Green while memory is fine, orange from 85% in use. */
+.tb-row .tb-stats { --gc: #34c759; flex-basis: 260px; }
+.tb-stats.high { --gc: #ff9f0a; }
+.tb-stats-body { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 14px; overflow-y: auto; scrollbar-width: none; }
+.tb-mem-row { display: flex; align-items: center; gap: 12px; }
+.tb-ring { width: 64px; height: 64px; flex: none; transform: rotate(-90deg); }
+.tb-ring circle { fill: none; stroke-width: 7; }
+.tb-ring .bg { stroke: rgba(255,255,255,.14); }
+.tb-ring .fg { stroke: var(--gc); stroke-linecap: round; transition: stroke-dasharray .8s var(--ease); }
+.tb-ring text { transform: rotate(90deg); transform-origin: 38px 38px; fill: #fff; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tb-mem-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tb-mem-txt b { font-size: 20px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.tb-mem-txt span, .tb-hist small, .tb-note { font-size: 12px; color: var(--muted); }
+.tb-hist { display: flex; flex-direction: column; gap: 3px; }
+.tb-spark { width: 100%; height: 36px; display: block; }
+.tb-spark .area { fill: color-mix(in srgb, var(--gc) 22%, transparent); }
+.tb-spark .ln { fill: none; stroke: var(--gc); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.tb-split { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,.1); }
+.tb-split i { min-width: 0; }
+.tb-split .aw { background: #fff; }
+.tb-split .rs { background: #8fa8ff; }
+.tb-legend { display: flex; gap: 14px; font-size: 12px; margin-top: -4px; }
+.tb-legend span { display: flex; align-items: center; gap: 5px; }
+.tb-legend span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; }
+.tb-legend .aw::before { background: #fff; }
+.tb-legend .rs::before { background: #8fa8ff; }
+.tb-note { margin: 0; line-height: 1.4; }
+.tb-stats .tb-rest-all { align-self: flex-start; background: rgba(255,255,255,.1); backdrop-filter: none; }
+
+/* ---------- readability, iOS clock, tab groups view ---------- */
+/* Cards: mostly solid smoked glass, so text reads on any picture */
+.tb-row .tg-card {
+  background: rgba(22, 25, 30, .78);
+  backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-color: rgba(255,255,255,.12);
+}
+.tb-row .tg-tabs li.st-resting :is(img, .tg-t) { opacity: .6; }
+.tb-acct, .tb-filter, .tb-more { background: rgba(22, 25, 30, .7); }
+
+/* iOS lock screen numerals: SF Pro's narrow widths when the font is installed (Apple's free
+   download), otherwise the system SF. */
+body.clock-glass:not(.clock-mini) .clock {
+  font-family: 'SF Pro', -apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, system-ui, sans-serif;
+  font-variation-settings: 'wdth' 64;
+  letter-spacing: -.01em;
+}
+body.clock-glass:not(.clock-mini) .date { font-family: 'SF Pro', -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; }
+
+/* Tab groups view: a smaller clock, clear of the board, and no search bar. */
+body.view-groups { --clock-small: calc(max(110px, var(--wall-h, 100vh) * .27) * var(--clock-scale, 1)); }
+body.view-groups:not(.clock-mini) .clock,
+body.view-groups.clock-glass:not(.clock-mini) .clock { font-size: var(--clock-small); }
+body.view-groups #search { display: none; }
+
+.next-wall { position: fixed; right: 24px; bottom: 24px; z-index: 6; }
+.next-wall.busy svg { animation: spin .9s linear infinite; }
+
+/* duplicate tabs: a bar above the cards, and the extra copies marked in their cards */
+.tb-dups {
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-radius: 14px;
+  background: rgba(22, 25, 30, .78); border: 1px solid rgba(255,159,10,.35); color: #fff; font-size: 13px;
+  backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+.tb-dups[hidden] { display: none; }
+.tb-dups-t { font-weight: 600; color: #ffb340; white-space: nowrap; }
+.tb-dups-list { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-dups-x {
+  flex: none; height: 30px; padding: 0 14px; border-radius: 999px; border: 0; cursor: pointer;
+  background: #ff9f0a; color: #1a1205; font: inherit; font-size: 13px; font-weight: 600;
+}
+.tb-dups-x:hover { background: #ffb340; }
+.tg-tabs li.st-dup .tg-s { color: #ff9f0a; }
+.tg-tabs li.st-dup .tg-s::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* Many groups: the cards wrap into rows and the board scrolls down, not sideways */
+.tb-row {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start;
+  overflow-x: hidden; overflow-y: auto; max-height: min(50vh, 560px);
+  scroll-snap-type: none; padding: 2px 4px 12px;
+  mask-image: linear-gradient(#000 calc(100% - 18px), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+}
+.tb-row .tg-card { flex: none; max-height: min(30vh, 300px); }
+.tb-row:has(> :only-child) { justify-content: normal; }
+/* keep the board below the clock: its rows scroll inside this height */
+.tb-row { max-height: min(40vh, 420px); }
+.tb-row .tb-stats { max-height: none; }
+.tb-row { max-height: min(31vh, 330px); }
+.tab-board::before { top: -20px; }
+.profiles[hidden] { display: none; }
+
+/* Masonry: each card is as tall as its tabs (up to a cap, then it scrolls), and cards stack
+   into columns, so small groups don't leave holes. The board scrolls down when it's full. */
+.tb-row {
+  display: block; columns: 270px; column-gap: 12px;
+}
+.tb-row .tg-card {
+  display: flex; width: 100%; margin: 0 0 12px; break-inside: avoid;
+  max-height: min(26vh, 280px);
+}
+.tb-row .tg-empty { column-span: all; }
+
+/* "This computer" widget */
+.tb-stats-w { --gc: #34c759; height: 100%; display: flex; flex-direction: column; }
+.tb-stats-w.high { --gc: #ff9f0a; }
+.tb-stats-w .tb-stats-body { flex: 1; padding: 4px 16px 14px; gap: 10px; }
+.s-section[hidden] { display: none; }
+.widget.type-computer.theme-own { background: rgba(22, 25, 30, .78); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%); color: #fff; }
+
+/* Packed columns (see pack() in js/tabgroups.js): short groups stack, columns share the width */
+.tb-row { display: flex; justify-content: center; align-items: flex-start; gap: 12px; columns: auto; }
+.tb-col { flex: 0 0 var(--col-w, 270px); min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.tb-row .tb-col .tg-card { margin: 0; }
+
+/* A card lifted out on hover (see expand() in js/tabgroups.js): every tab, × on each row */
+.tg-ph { flex: none; }
+.tg-card.tg-float {
+  position: fixed; z-index: 30; margin: 0;
+  background: rgba(22, 25, 30, .92); border: 1px solid rgba(255,255,255,.16); border-top: 3px solid var(--gc);
+  backdrop-filter: blur(20px) saturate(150%); -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 24px 70px rgba(0,0,0,.5); border-radius: 18px;
+  transition: box-shadow .3s ease;
+}
+/* Grows from its own height (see expand() in js/tabgroups.js), and back down on leave */
+.tg-card.tg-float.tg-grow { transition: height .34s cubic-bezier(.22, .9, .25, 1), box-shadow .3s ease; }
+.tg-card.tg-float.tg-shrink { transition: height .24s cubic-bezier(.4, 0, .6, 1), box-shadow .2s ease; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.tg-card.tg-float .tg-tabs { scrollbar-width: none; }
+.tg-card.tg-float .tg-tabs { overflow-y: auto; }
+.tg-card.tg-float .tg-x { opacity: .55; }
+.tg-card.tg-float li:hover .tg-x { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .tg-card.tg-float.tg-grow, .tg-card.tg-float.tg-shrink { transition: none; } }
+
+/* Status icons instead of words (the words are in the tooltip) */
+.tg-tabs li .tg-s::before { content: none !important; }
+.tg-s { gap: 3px; font-size: 11px; }
+.tg-s svg { flex: none; display: block; }
+.tg-tabs li.st-keep .tg-s, .tg-tabs li.st-wait .tg-s { color: rgba(255,255,255,.5); }
+
+/* Tab groups / Smart switch */
+.tb-view { background: rgba(22, 25, 30, .7); border: 1px solid var(--stroke); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.tb-view button { font-size: 13.5px; padding: 5px 14px; }
+.tg-mkgroup { margin-left: 2px; }
+.tg-card-head .tg-mkgroup + .tg-rest { margin-left: 0; }
+
+/* Smart cards: tabs under their app */
+.tg-sub { display: flex; align-items: center; gap: 7px; padding: 8px 8px 3px 10px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.72); }
+.tg-tabs li.tg-sub:hover { background: none; }
+.tg-sub img { width: 13px; height: 13px; border-radius: 3px; }
+.tg-sub small { color: var(--muted); font-weight: 500; margin-right: auto; }
+.tg-sub .tg-x { width: 22px; height: 22px; margin-right: -2px; }
+.tg-sub:hover .tg-x { opacity: 1; }
+.tg-tabs li.nested .tg-tab { padding-left: 18px; }
+.tg-tabs li:first-child.tg-sub { padding-top: 2px; }
+
+/* ---------- Tab groups view: the board takes the lower 60% of the page ---------- */
+body.view-groups .dock-wrap { top: 40vh; bottom: 2vh; }
+body.view-groups .dock-stack { height: 100%; width: min(1180px, 94vw); align-items: stretch; }
+body.view-groups .tab-board { flex: 1; min-height: 0; width: 100%; margin: 0; }
+body.view-groups .tb-row { flex: 1; min-height: 0; max-height: none; }
+body.view-groups .tb-row .tg-card { max-height: min(44vh, 560px); }
+/* A smaller clock, high enough to clear the board on any picture */
+body.view-groups { --clock-small: calc(max(90px, var(--wall-h, 100vh) * .17) * var(--clock-scale, 1)); }
+body.view-groups .time { top: min(var(--clock-top, 14vh), 12vh); }
+
+/* "This computer", compact (4×2): the ring, the numbers, the awake/resting bar and the button */
+.widget.size-4x2 .tb-stats-w .tb-hist,
+.widget.size-4x2 .tb-stats-w .tb-note { display: none; }
+.widget.size-4x2 .tb-stats-w .tb-stats-body { padding: 2px 14px 12px; gap: 8px; justify-content: center; }
+.widget.size-4x2 .tb-stats-w .tb-ring { width: 48px; height: 48px; }
+.widget.size-4x2 .tb-stats-w .tb-mem-txt b { font-size: 17px; }
+.widget.size-4x2 .tb-stats-w .tb-rest-all { position: absolute; right: 12px; top: 12px; height: 28px; font-size: 12px; }
+.widget.size-4x2 .tb-stats-w { position: relative; }

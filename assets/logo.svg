@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Sukoon Tab: a crescent moon resting behind a ridge shaped like a browser tab -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#151b3f"/>
+      <stop offset=".55" stop-color="#3b3a77"/>
+      <stop offset="1" stop-color="#e79a78"/>
+    </linearGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a4f8c"/>
+      <stop offset="1" stop-color="#3a3366"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d1f45"/>
+      <stop offset="1" stop-color="#10122b"/>
+    </linearGradient>
+    <mask id="crescent">
+      <circle cx="74" cy="44" r="21" fill="#fff"/>
+      <circle cx="84" cy="36" r="18" fill="#000"/>
+    </mask>
+    <clipPath id="tile"><rect width="128" height="128" rx="29"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="128" height="128" fill="url(#sky)"/>
+    <rect x="40" y="10" width="60" height="60" fill="#fff4dc" mask="url(#crescent)"/>
+    <!-- far hills -->
+    <path d="M0 92 C22 78 38 80 56 88 S96 74 128 84 V128 H0 Z" fill="url(#far)"/>
+    <!-- near ridge: a tab with rounded shoulders -->
+    <path d="M0 104 C10 104 18 102 24 94 L30 82 C33 76 37 74 43 74 H85 C91 74 95 76 98 82 L104 94 C110 102 118 104 128 104 V128 H0 Z" fill="url(#near)"/>
+  </g>
+</svg>

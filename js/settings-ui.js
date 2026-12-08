@@ -226,6 +226,7 @@ export function buildSettings(container, sections, ctx) {
     setOpen(open.has(sec.id));
     head.addEventListener('click', () => { setOpen(!s.classList.contains('open')); ctx.setOpenSections?.([...open]); });
     if (sec.summary) refreshers.push(() => { sum.textContent = sec.summary(); });
+    if (sec.when) refreshers.push(() => { s.hidden = !sec.when(); }); // a whole section shown only when this is true
     s.append(head, body);
     container.append(s);
   }

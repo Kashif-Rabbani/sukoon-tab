@@ -1,14 +1,11 @@
 // 3D Wallpaper Engine: photo → depth map (on this computer) → foreground cut-out → saved wallpaper.
 import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
-import * as ort from '../vendor/ort/ort.wasm.min.mjs';
 import * as store from './store.js';
 import {
-  engineInstalled, downloadEngine, loadModelBytes, putWallpaper, removeEngine, MODEL_SIZE_MB,
+  engineInstalled, downloadEngine, putWallpaper, removeEngine, MODEL_SIZE_MB,
 } from './wallstore.js';
+import { createSession, estimateDepth, autoThreshold } from './depth.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
-
-ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
-ort.env.wasm.numThreads = 1; // extension pages aren't cross-origin isolated, so no worker threads
 
 const $ = (s) => document.querySelector(s);
 const stage = $('#stage');
@@ -165,25 +162,11 @@ async function openPhoto(file) {
 
 const errText = (e) => (e && (e.message || String(e))) || 'Unknown error';
 
-async function createSession() {
-  const bytes = await loadModelBytes();
-  let first;
-  for (const level of ['all', 'basic', 'disabled']) {
-    try {
-      return await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: level });
-    } catch (e) {
-      note(`engine: session (${level}) failed, trying the next`, e);
-      first = first || e;
-    }
-  }
-  throw new Error('Starting the engine failed: ' + errText(first));
-}
-
 async function depthWithRetry(photo) {
   let first;
   for (const side of [518, 392, 266]) {
     try {
-      return await estimateDepth(photo, side);
+      return await estimateDepth(session, photo, side);
     } catch (e) {
       note(`engine: depth at ${side}px failed, retrying smaller`, e);
       first = first || e;
@@ -224,68 +207,6 @@ function decode(file) {
 }
 
 /* ---------------- depth ---------------- */
-
-async function estimateDepth(photo, side = 518) {
-  // Depth Anything expects the short side ≈ 518 px, both sides multiples of 14.
-  const w0 = photo.naturalWidth, h0 = photo.naturalHeight;
-  const s = side / Math.min(w0, h0);
-  const tw = Math.max(14, Math.round((w0 * s) / 14) * 14);
-  const th = Math.max(14, Math.round((h0 * s) / 14) * 14);
-  const c = document.createElement('canvas');
-  c.width = tw; c.height = th;
-  const g = c.getContext('2d', { willReadFrequently: true });
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(photo, 0, 0, tw, th);
-  const px = g.getImageData(0, 0, tw, th).data;
-  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
-  const n = tw * th;
-  const input = new Float32Array(3 * n);
-  for (let i = 0; i < n; i++) {
-    input[i] = (px[i * 4] / 255 - mean[0]) / std[0];
-    input[n + i] = (px[i * 4 + 1] / 255 - mean[1]) / std[1];
-    input[2 * n + i] = (px[i * 4 + 2] / 255 - mean[2]) / std[2];
-  }
-  const feeds = { [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, th, tw]) };
-  const results = await session.run(feeds);
-  const out = results[session.outputNames[0]] || Object.values(results)[0];
-  const dims = out.dims, oh = dims[dims.length - 2], ow = dims[dims.length - 1];
-  const d = out.data;
-
-  // Relative inverse depth (bigger = nearer). Normalise with robust percentiles.
-  const sorted = Float32Array.from(d).sort();
-  const lo = sorted[Math.floor(sorted.length * 0.01)], hi = sorted[Math.floor(sorted.length * 0.995)];
-  const span = hi - lo || 1;
-  const dc = document.createElement('canvas');
-  dc.width = ow; dc.height = oh;
-  const dg = dc.getContext('2d');
-  const im = dg.createImageData(ow, oh);
-  for (let i = 0; i < ow * oh; i++) {
-    const v = Math.max(0, Math.min(255, ((d[i] - lo) / span) * 255));
-    im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v;
-    im.data[i * 4 + 3] = 255;
-  }
-  dg.putImageData(im, 0, 0);
-  return dc;
-}
-
-// Otsu's method on the depth histogram: a good first split between "far" and "near".
-function autoThreshold(dc) {
-  const d = dc.getContext('2d').getImageData(0, 0, dc.width, dc.height).data;
-  const hist = new Array(256).fill(0);
-  for (let i = 0; i < d.length; i += 4) hist[d[i]]++;
-  const total = d.length / 4;
-  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
-  let sumB = 0, wB = 0, best = 0, t = 128;
-  for (let i = 0; i < 256; i++) {
-    wB += hist[i]; if (!wB) continue;
-    const wF = total - wB; if (!wF) break;
-    sumB += i * hist[i];
-    const mB = sumB / wB, mF = (sum - sumB) / wF;
-    const between = wB * wF * (mB - mF) ** 2;
-    if (between > best) { best = between; t = i; }
-  }
-  return Math.min(0.95, Math.max(0.05, t / 255));
-}
 
 function blankEdits() {
   const c = document.createElement('canvas');

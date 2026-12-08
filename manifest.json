@@ -1,55 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "BetterTab",
+  "name": "Sukoon Tab",
   "version": "1.0.0",
-  "description": "A TV-style new tab page with a clock behind the mountains and a dock of your own apps.",
+  "description": "A calm new tab page with a clock behind the mountains, your tab groups at a glance, and Sukoon resting idle tabs. Local only.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6XR1g2x/JV66KOPk1nstI4h4RPz/vcyf0EjRkxmIg/O4pzPf9mZ+IdInFBdCvSv/QVrHOTBv34aO3JoI6M6q790B2HBFyeMiIBfw4ArPA+aNgs10VVDQeOhpHqbRj800lSxkgAqkHxwee3YjxaC4Uf0sVc35UU9xG+R4PAMzbFlQFnCspT408eK62H7W9nC+z7Q1ufpwK0hYPEalVga91K6b6CpvtHwOdnb5GT1lJj9mu/YdU1lAT3imvAOP9qCrtzjZo5D4+lHZmRb7oRXLu11vZgz9J+eHztDYq2sdsM6eGDNZml2NeGZurTuAK4XnmsS3TGKyEJW4JgWmLK609QIDAQAB",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "*://*.primevideo.com/*",
-        "*://*.amazon.in/gp/video/*",
-        "*://*.amazon.com/gp/video/*",
-        "*://*.amazon.co.uk/gp/video/*",
-        "*://*.amazon.de/gp/video/*"
-      ],
-      "js": [
-        "js/watch-prime.js"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "*://www.netflix.com/*"
-      ],
-      "js": [
-        "js/watch-core.js",
-        "js/watch-netflix.js"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "*://*.hotstar.com/*",
-        "*://*.jiohotstar.com/*"
-      ],
-      "js": [
-        "js/watch-core.js",
-        "js/watch-hotstar.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
   "permissions": [
     "storage",
     "unlimitedStorage",
     "favicon",
-    "geolocation"
-  ],
-  "host_permissions": [
-    "<all_urls>"
+    "tabs",
+    "tabGroups",
+    "alarms",
+    "system.memory"
   ],
   "icons": {
     "16": "assets/icon16.png",
@@ -59,5 +24,9 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
   }
 }

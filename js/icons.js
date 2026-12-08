@@ -1,19 +1,5 @@
-// Icon pipeline.
-//
-// Order of preference:
-//   1. The App Store icon (iTunes Search API, free, no key), matched by app name
-//      and the developer's website. These are real, opaque app icons.
-//   2. The site's own app icon: PWA manifest icons (maskable first) and
-//      apple-touch-icon. Only trusted when the page didn't redirect to another
-//      host (e.g. mail.google.com → workspace.google.com would give Google's logo).
-//   3. Brandfetch "icon" (the brand's square social-profile icon), if a client ID
-//      is set. Brandfetch only allows hotlinking, so we probe it with a plain <img>
-//      and store the URL, never the image bytes.
-//   4. Large site logos (<link rel="icon"> 96px+).
-//   5. The site's favicon (Google's favicon service, then Chrome's own cache).
-//   6. A generated letter tile.
-//
-// Everything except Brandfetch is cached locally as a PNG.
+// App icons, local only: Chrome's own favicon cache (the "favicon" permission), else a letter
+// tile. Nothing is fetched from the web. Custom icons come from a file or a pasted image link.
 //
 // Anything with transparency, or too small to fill a tile, is placed on an
 // opaque rounded-square background so every icon looks like an app icon.
@@ -22,10 +8,9 @@ const SIZE = 256;
 const hasChrome = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL;
 
 // Bump when the lookup order changes so older cached icons get re-checked.
-export const ICON_PIPELINE = 4;
+export const ICON_PIPELINE = 5;
 
 export const SOURCE_LABEL = {
-  brandfetch: 'Brandfetch',
   maskable: 'Site app icon',
   touch: 'Site app icon',
   appstore: 'App Store icon',
@@ -59,11 +44,6 @@ export function prettyName(url) {
     label = host[0];
   }
   return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-export function brandfetchUrl(pageUrl, clientId) {
-  const d = encodeURIComponent(domainOf(pageUrl));
-  return `https://cdn.brandfetch.io/domain/${d}/w/256/h/256/fallback/404/type/icon?c=${encodeURIComponent(clientId)}`;
 }
 
 /* ---------- network helpers ---------- */
@@ -103,145 +83,10 @@ function imgSize(img) {
   return Math.min(img.naturalWidth || 512, img.naturalHeight || 512);
 }
 
-/** Probe an image by hotlinking it (used for Brandfetch, which forbids downloading). */
-export function probeHotlink(url, min = 64, ms = 6000) {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.referrerPolicy = 'strict-origin-when-cross-origin';
-    const done = (ok) => { clearTimeout(t); img.onload = img.onerror = null; resolve(ok); };
-    const t = setTimeout(() => done(false), ms);
-    img.onload = () => done(imgSize(img) >= min);
-    img.onerror = () => done(false);
-    img.src = url;
-  });
-}
-
-/* ---------- page scan ---------- */
-
-function parseSizes(s) {
-  if (!s) return 0;
-  if (/any/i.test(s)) return 512;
-  let best = 0;
-  for (const m of s.matchAll(/(\d+)\s*x\s*(\d+)/gi)) best = Math.max(best, Math.min(+m[1], +m[2]));
-  return best;
-}
-
-/** Fetch the page once and collect its name + icon candidates. */
+/** No page is fetched: the name comes from the address. */
 export async function scanPage(pageUrl) {
-  const result = { name: '', candidates: [], trusted: true };
-  let doc, base;
-  try {
-    const r = await fetchT(pageUrl, { headers: { Accept: 'text/html' } }, 8000);
-    if (!r.ok) return result;
-    base = r.url || pageUrl;
-    // Landed on a different host (login page, marketing page…)? Its icons and
-    // name belong to that page, not to the app the user asked for.
-    const bare = (u) => new URL(u).hostname.replace(/^www\./, '');
-    if (bare(base) !== bare(pageUrl)) { result.trusted = false; return result; }
-    const html = await r.text();
-    doc = new DOMParser().parseFromString(html, 'text/html');
-  } catch {
-    return result;
-  }
-  const abs = (h) => { try { return new URL(h, base).href; } catch { return null; } };
-  const meta = (sel) => doc.querySelector(sel)?.getAttribute('content')?.trim() || '';
-
-  result.name = meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]') || meta('meta[name="apple-mobile-web-app-title"]');
-
-  let manifestUrl = null;
-  for (const l of doc.querySelectorAll('link[rel][href]')) {
-    const rel = l.getAttribute('rel').toLowerCase();
-    const href = abs(l.getAttribute('href'));
-    if (!href) continue;
-    const isSvg = /\.svg(\?|#|$)/i.test(href) || (l.getAttribute('type') || '').includes('svg');
-    const size = parseSizes(l.getAttribute('sizes'));
-    if (rel.includes('apple-touch-icon')) {
-      result.candidates.push({ url: href, size: size || 180, kind: 'touch' });
-    } else if (rel === 'manifest') {
-      manifestUrl = href;
-    } else if (/(^|\s)icon(\s|$)/.test(rel) && (size >= 96 || isSvg)) {
-      result.candidates.push({ url: href, size: size || 512, kind: 'site' });
-    }
-  }
-
-  if (manifestUrl) {
-    try {
-      const r = await fetchT(manifestUrl, {}, 5000);
-      if (r.ok) {
-        const m = await r.json();
-        if (!result.name) result.name = (m.short_name || m.name || '').trim();
-        for (const ic of m.icons || []) {
-          if (!ic.src) continue;
-          const size = parseSizes(ic.sizes);
-          if (size && size < 96) continue;
-          const purpose = String(ic.purpose || 'any');
-          if (/monochrome/.test(purpose) && !/any|maskable/.test(purpose)) continue;
-          result.candidates.push({ url: new URL(ic.src, manifestUrl).href, size: size || 192, kind: /maskable/.test(purpose) ? 'maskable' : 'site' });
-        }
-      }
-    } catch { /* ignore broken manifests */ }
-  }
-
-  if (result.name.length > 28) result.name = '';
-  return result;
+  return { name: '', candidates: [], trusted: true };
 }
-
-/* ---------- App Store icons ---------- */
-
-const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
-
-function regDomain(host) {
-  const p = host.replace(/^www\./, '').split('.');
-  const second = new Set(['co', 'com', 'org', 'net', 'gov', 'ac', 'edu']);
-  if (p.length > 2 && second.has(p[p.length - 2]) && p[p.length - 1].length === 2) return p.slice(-3).join('.');
-  return p.slice(-2).join('.');
-}
-
-/**
- * Find the app's App Store icon by name. Only accepts a result whose title
- * matches the name, and needs the developer's website or name to match the
- * site unless the title is an exact or clear prefix match.
- */
-export async function appStoreIconUrl(pageUrl, name) {
-  const n = norm(name);
-  if (n.length < 2) return null;
-  const site = regDomain(new URL(pageUrl).hostname);
-  const siteLabel = norm(site.split('.')[0]);
-  const region = (navigator.language || 'en-US').split('-')[1];
-  const countries = [...new Set([(region || 'us').toLowerCase(), 'us'])];
-  for (const cc of countries) {
-    let data;
-    try {
-      const r = await fetchT(`https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=software&limit=15&country=${cc}`, {}, 6000);
-      if (!r.ok) continue;
-      data = await r.json();
-    } catch { continue; }
-    let best = null, bestScore = 0;
-    for (const it of data.results || []) {
-      const t = norm(it.trackName);
-      let score = t === n ? 6 : t.startsWith(n) ? 4 : t.includes(n) ? 2 : 0;
-      if (!score) continue;
-      let seller = '';
-      try { seller = regDomain(new URL(it.sellerUrl).hostname); } catch { /* no website listed */ }
-      const sameMaker = seller === site || (siteLabel.length > 2 && norm(it.artistName).includes(siteLabel));
-      if (sameMaker) score += 3;
-      const ok = sameMaker ? score >= 5 : (score === 6 || (score === 4 && n.length >= 5));
-      if (ok && score > bestScore) { best = it; bestScore = score; }
-    }
-    if (best) return best.artworkUrl512 || best.artworkUrl100 || null;
-  }
-  return null;
-}
-
-function rankCandidates(cands) {
-  const order = { maskable: 0, touch: 1, site: 2 };
-  const seen = new Set();
-  return cands
-    .filter((c) => c.url && !seen.has(c.url) && seen.add(c.url))
-    .sort((a, b) => (order[a.kind] - order[b.kind]) || (b.size - a.size));
-}
-
-/* ---------- rendering ---------- */
 
 function analyse(img) {
   const n = 64;
@@ -402,81 +247,23 @@ export function letterTile(name) {
 
 /* ---------- public API ---------- */
 
-/**
- * Work out the best icon for a site.
- * Returns { kind: 'remote', url, source } for Brandfetch (hotlinked)
- *      or { kind: 'data', dataUrl, source } for anything cached locally.
- */
-export async function resolveIcon(pageUrl, { brandfetchId = '', skipBrandfetch = false, page = null, name = '', withBare = false } = {}) {
-  // Brandfetch is checked after the App Store and the site's own app icon.
-  const brandfetch = brandfetchId && !skipBrandfetch
-    ? async () => {
-      const url = brandfetchUrl(pageUrl, brandfetchId);
-      return (await probeHotlink(url, 64)) ? { kind: 'remote', url, source: 'brandfetch' } : null;
-    }
-    : null;
-  return resolveLocalIcon(pageUrl, { page, name, afterOwnIcon: brandfetch, withBare });
-}
-
-export async function resolveLocalIcon(pageUrl, { page = null, name = '', afterOwnIcon = null, withBare = false } = {}) {
-  page = page || (await scanPage(pageUrl));
-  const domain = domainOf(pageUrl);
-  const ranked = page.trusted === false ? [] : rankCandidates(page.candidates || []);
-
-  const tryLoad = async (url, kind, min) => {
-    try {
-      const img = await loadImage(url);
-      if (imgSize(img) < min) { if (img._objectUrl) URL.revokeObjectURL(img._objectUrl); return null; }
-      const dataUrl = renderTile(img, kind, { keep: true });
-      const bare = withBare ? renderBare(img) : undefined;
-      if (img._objectUrl) URL.revokeObjectURL(img._objectUrl);
-      return { kind: 'data', dataUrl, source: kind, bare };
-    } catch { return null; }
-  };
-
-  // 1. App Store icon.
-  try {
-    const art = await appStoreIconUrl(pageUrl, name || page.name || prettyName(pageUrl));
-    if (art) {
-      const res = await tryLoad(art, 'appstore', 96);
-      if (res) return res;
-    }
-  } catch { /* App Store lookup is best-effort */ }
-
-  // 2. The site's own app icon (maskable PWA icon / apple-touch-icon).
-  const appIcons = ranked.filter((c) => c.kind === 'maskable' || c.kind === 'touch');
-  if (page.trusted !== false && !appIcons.some((c) => c.kind === 'touch')) {
-    appIcons.push({ url: new URL(pageUrl).origin + '/apple-touch-icon.png', kind: 'touch' });
-  }
-  for (const c of appIcons) {
-    const res = await tryLoad(c.url, c.kind, 96);
-    if (res) return res;
-  }
-
-  // 3. Brandfetch (when a client ID is set).
-  if (afterOwnIcon) {
-    const res = await afterOwnIcon();
-    if (res) return res;
-  }
-
-  // 4. Large site logos.
-  for (const c of ranked.filter((x) => x.kind === 'site')) {
-    const res = await tryLoad(c.url, 'site', 96);
-    if (res) return res;
-  }
-
-  // 5. Favicon.
-  const fav = await tryLoad(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`, 'favicon', 16);
-  if (fav) return fav;
+/** The site's icon from Chrome's favicon cache, or a letter tile. Returns { kind: 'data', dataUrl, source }. */
+export async function resolveIcon(pageUrl, { name = '', withBare = false } = {}) {
   if (hasChrome) {
     const u = new URL(chrome.runtime.getURL('/_favicon/'));
     u.searchParams.set('pageUrl', pageUrl);
     u.searchParams.set('size', '64');
-    const res = await tryLoad(u.href, 'favicon', 1);
-    if (res) return res;
+    try {
+      const img = await loadImage(u.href);
+      const dataUrl = renderTile(img, 'favicon', { keep: true });
+      const bare = withBare ? renderBare(img) : undefined;
+      if (img._objectUrl) URL.revokeObjectURL(img._objectUrl);
+      return { kind: 'data', dataUrl, source: 'favicon', bare };
+    } catch { /* no favicon cached yet */ }
   }
   return { kind: 'data', dataUrl: letterTile(name || prettyName(pageUrl)), source: 'letter' };
 }
+export const resolveLocalIcon = resolveIcon;
 
 /** Custom icon from a pasted image link. */
 export async function iconFromImageUrl(url) {

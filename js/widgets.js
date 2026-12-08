@@ -16,11 +16,9 @@
 // Widgets snap to the grid unless "Move widgets freely" is on in Settings.
 // api: { save(), setCount(text), settings(), apps }
 import { uiConfirm } from './ui-dialog.js';
-import * as P from './pinterest.js';
 import { extraWidgets } from './widgets-more.js';
-import { teamWidgets } from './team-widgets.js';
-import { googleWidgets } from './google-widget.js';
 import { fmtTime, use24 } from './timefmt.js';
+import { CITIES, zoneCity, countryName, findCities } from './zones.js';
 import { tidyHints } from './settings-ui.js';
 
 // Widgets have no name heading unless their type asks for one (showName: true, e.g. To-do).
@@ -643,250 +641,7 @@ export const WIDGET_TYPES = {
   },
 };
 
-/* ---------- Pinterest ---------- */
-const pinMemo = new Map(); // widget id -> last pins, so a settings change redraws instantly
-
-Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets, googleWidgets);
-
-WIDGET_TYPES.pinterest = {
-  name: 'Pinterest',
-  description: 'Fresh pins from boards or accounts you pick.',
-  icon: ICONS.pin,
-  theme: {}, // its own look ("Default"): white
-  size: '4x4',
-  create: () => ({ source: 'links', links: [], count: 6, layout: 'grid', every: 60, titles: false }),
-  mount(body, w, api) {
-    const d = w.data;
-    body.innerHTML = '<div class="pn-box"></div>';
-    const box = body.querySelector('.pn-box');
-    let pins = pinMemo.get(w.id) || [];
-    let slide = 0;
-    let note = '';
-
-    const message = (text, action) => {
-      box.innerHTML = `<div class="pn-msg">${action ? `<span class="pn-logo">${ICONS.pin}</span>` : ''}<p></p>${action ? '<button type="button"></button>' : ''}</div>`;
-      box.querySelector('p').textContent = text;
-      if (action) { const b = box.querySelector('button'); b.textContent = action; b.addEventListener('click', () => api.connect?.()); }
-    };
-
-    function draw() {
-      if (!pins.length) return;
-      const layout = d.layout || 'grid';
-      const room = w.size === '2x2' ? 1 : w.size === '2x4' ? 2 : w.size === '4x2' ? 3 : w.size === '6x4' ? 10 : 6;
-      const cols = w.size === '2x2' || w.size === '2x4' ? 1 : w.size === '6x4' ? 5 : 3;
-      const shown = layout === 'grid' ? pins.slice(0, room) : [pins[slide % pins.length]];
-      box.innerHTML = '';
-      const wrap = document.createElement('div');
-      wrap.className = `pn-${layout === 'grid' ? 'grid' : 'one'}` + (d.titles ? ' titles' : '') + (d.showSource ? ' sources' : '');
-      if (layout === 'grid') wrap.style.setProperty('--cols', String(cols));
-      for (const p of shown) {
-        const a = document.createElement('a');
-        a.className = 'pn-pin';
-        a.href = p.link;
-        a.title = p.title || 'Open on Pinterest';
-        a.innerHTML = '<img alt="" loading="lazy" referrerpolicy="no-referrer"><span class="pn-cap"><b></b><small></small></span>';
-        a.querySelector('img').src = p.img;
-        a.querySelector('img').alt = p.title || '';
-        a.querySelector('b').textContent = p.title || '';
-        a.querySelector('small').textContent = `${p.source} · ${ago(p.date)}`;
-        wrap.append(a);
-      }
-      box.append(wrap);
-      if (layout !== 'grid' && pins.length > 1) {
-        const nav = document.createElement('div');
-        nav.className = 'pn-nav';
-        nav.innerHTML = `<button type="button" aria-label="Previous pin">${ICONS.up}</button><span>${(slide % pins.length) + 1} / ${pins.length}</span><button type="button" aria-label="Next pin">${ICONS.up}</button>`;
-        const [prev, next] = nav.querySelectorAll('button');
-        prev.addEventListener('click', () => { slide = (slide - 1 + pins.length) % pins.length; draw(); });
-        next.addEventListener('click', () => { slide = (slide + 1) % pins.length; draw(); });
-        box.append(nav);
-      }
-      if (note) { const n = document.createElement('p'); n.className = 'pn-note'; n.textContent = note; box.append(n); }
-      api.setCount(pins[0]?.date ? `new ${ago(pins[0].date)}` : '');
-    }
-
-    async function load(force = false) {
-      let feeds;
-      if (d.source === 'account') {
-        if (!(await P.isSignedIn())) return message('Sign in to Pinterest to see new pins from people you follow.', 'Connect Pinterest');
-        try { feeds = await P.accountFeeds({ force }); } catch (e) { return message(e.message || 'Couldn’t reach Pinterest.', 'Settings'); }
-        if (!feeds.length) return message('You don’t follow anyone on Pinterest yet, so there are no new pins to show.');
-      } else {
-        feeds = (d.links || []).map(P.toFeed).filter(Boolean);
-        if (!feeds.length) return message('Fresh pins from the boards and people you like.', 'Connect Pinterest');
-      }
-      if (!pins.length) box.innerHTML = `<div class="pn-grid loading" style="--cols:3">${'<span class="pn-pin"></span>'.repeat(6)}</div>`;
-      const { pins: got, failed } = await P.loadPins(feeds, { max: 24, force });
-      if (!body.isConnected) return;
-      note = failed.length && got.length ? `Couldn’t load ${failed.join(', ')}` : '';
-      if (!got.length) return message(failed.length ? 'Couldn’t load those pins. Check the links in settings, or try again later.' : 'No pins yet.', 'Settings');
-      pins = got;
-      pinMemo.set(w.id, pins);
-      draw();
-    }
-
-    const force = !!w._force; // "Refresh now" in settings
-    delete w._force;
-    if (pins.length) draw();
-    load(force);
-    const every = Math.max(15, d.every || 60) * 60 * 1000;
-    const timer = setInterval(() => { if (!body.isConnected) return clearInterval(timer); load(); }, every);
-    // Slideshow: next pin every 8 seconds, paused while the pointer is on it.
-    const tick = setInterval(() => {
-      if (!body.isConnected) return clearInterval(tick);
-      if (d.layout === 'slides' && pins.length > 1 && !body.matches(':hover')) { slide = (slide + 1) % pins.length; draw(); }
-    }, 8000);
-  },
-  chips: (w) => [
-    { label: 'Titles', title: 'Always show pin titles (otherwise on hover)', get: () => !!w.data.titles, set: (v) => { w.data.titles = v; } },
-    { label: 'Source', title: 'Which account or board each pin is from', get: () => !!w.data.showSource, set: (v) => { w.data.showSource = v; } },
-  ],
-  // Right-click → Settings, or the button in the widget.
-  connect: {
-    title: 'Connect Pinterest',
-    render(box, w, { changed, redraw, close }) {
-      const d = w.data;
-      const acct = d.source === 'account';
-      box.innerHTML = `
-        <div class="wcn-tabs" role="tablist">
-          <button type="button" role="tab" data-src="links" aria-selected="${!acct}">Boards &amp; people</button>
-          <button type="button" role="tab" data-src="account" aria-selected="${acct}">My account</button>
-        </div>
-        ${acct
-          ? '<ol class="wcn-steps"><li>Sign in with a Pinterest developer app (advanced).</li><li>New pins from everyone you follow show up here.</li></ol>'
-          : '<ol class="wcn-steps"><li>Open a Pinterest profile or board you like.</li><li>Copy its address from the address bar, or just type <b>@name</b>.</li><li>Paste it below and press Enter. Add as many as you like.</li></ol>'}
-        <div class="wcn-editor"></div>
-        <div class="wcn-actions"><span></span><button type="button" class="btn primary wcn-done">Done</button></div>`;
-      box.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => {
-        if (b.dataset.src === (d.source || 'links')) return;
-        d.source = b.dataset.src; changed(); redraw();
-      }));
-      (acct ? accountEditor : linkEditor)(box.querySelector('.wcn-editor'), w, changed, redraw);
-      box.querySelector('.wcn-done').addEventListener('click', close);
-      setTimeout(() => box.querySelector('.wcn-editor input')?.focus(), 50);
-    },
-  },
-  settings: (w) => [
-    { label: 'Layout', hint: 'The widget size decides how many pins fit', choice: [['grid', 'Grid'], ['one', 'One'], ['slides', 'Slides']], get: () => w.data.layout || 'grid', set: (v) => { w.data.layout = v; } },
-    { label: 'Check for new pins', choice: [['30', '30m'], ['60', '1h'], ['180', '3h']], get: () => String(w.data.every || 60), set: (v) => { w.data.every = +v; } },
-    { actions: [{ label: 'Refresh now', run: () => { pinMemo.delete(w.id); w._force = true; } }] },
-  ],
-};
-
-function ago(t) {
-  if (!t) return '';
-  const m = Math.round((Date.now() - t) / 60000);
-  if (m < 60) return `${Math.max(1, m)}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 48) return `${h}h ago`;
-  const days = Math.round(h / 24);
-  return days < 60 ? `${days}d ago` : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' });
-}
-
-// Links mode: paste profiles or boards.
-function linkEditor(box, w, changed) {
-  const d = w.data;
-  box.className = 'pn-edit';
-  const draw = (err = '') => {
-    box.innerHTML = '';
-    (d.links || []).forEach((l, i) => {
-      const f = P.toFeed(l);
-      const row = document.createElement('div');
-      row.className = 'pn-edit-row';
-      row.innerHTML = `<span></span><button type="button" class="wc-edit-btn" title="Remove">${ICONS.x}</button>`;
-      row.querySelector('span').textContent = f?.label || l;
-      row.querySelector('button').setAttribute('aria-label', `Remove ${f?.label || l}`);
-      row.querySelector('button').addEventListener('click', () => { d.links.splice(i, 1); changed(); draw(); });
-      box.append(row);
-    });
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'w-input';
-    input.placeholder = 'Paste a profile or board link, or @name';
-    input.setAttribute('aria-label', 'Add a Pinterest account or board');
-    input.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      const f = P.toFeed(input.value);
-      if (!f) return draw('That doesn’t look like a Pinterest profile or board link.');
-      d.links = d.links || [];
-      if (d.links.some((x) => P.toFeed(x)?.feed === f.feed)) return draw('Already added.');
-      d.links.push(input.value.trim());
-      changed(); draw();
-      box.querySelector('input')?.focus();
-    });
-    box.append(input);
-    const hint = document.createElement('p');
-    hint.className = 'pn-hint' + (err ? ' err' : '');
-    hint.textContent = err || 'Press Enter to add. Works with any public account or board, no sign-in needed.';
-    box.append(hint);
-    if (err) input.focus();
-  };
-  draw();
-}
-
-// Account mode: sign in with your own Pinterest developer app.
-async function accountEditor(box, w, changed, redraw) {
-  box.className = 'pn-edit';
-  box.innerHTML = '<p class="pn-hint">Loading…</p>';
-  const auth = await P.getAuth();
-  box.innerHTML = '';
-  if (!P.canSignIn()) {
-    box.innerHTML = '<p class="pn-hint">Sign-in works when BetterTab runs as a Chrome extension.</p>';
-    return;
-  }
-  if (auth.token) {
-    let n = '';
-    try { n = `Following ${(await P.followingFeeds()).length} accounts and boards.`; } catch (e) { n = e.message; }
-    box.innerHTML = '<p class="pn-hint pn-who"></p><div class="w-actions-inline"></div>';
-    box.querySelector('.pn-who').textContent = `Signed in as @${auth.username || 'you'}. ${n}`;
-    const acts = box.querySelector('.w-actions-inline');
-    const btn = (label, fn, danger) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'w-menu-btn' + (danger ? ' danger' : '');
-      b.textContent = label;
-      b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } finally { redraw(); changed(); } });
-      acts.append(b);
-    };
-    btn('Update who I follow', () => P.followingFeeds({ force: true }));
-    btn('Sign out', () => P.signOut(), true);
-    return;
-  }
-  box.innerHTML = `
-    <p class="pn-hint">Pinterest only lets apps sign in through your own free developer app:<br>
-      1. Create an app at <a href="https://developers.pinterest.com/apps/" target="_blank" rel="noopener">developers.pinterest.com</a><br>
-      2. Add this redirect URL to it:</p>
-    <div class="pn-copy"><input type="text" class="w-input" readonly aria-label="Redirect URL"><button type="button" class="w-menu-btn">Copy</button></div>
-    <p class="pn-hint">3. Paste its App ID and App secret here:</p>
-    <input type="text" class="w-input pn-id" placeholder="App ID" autocomplete="off" spellcheck="false">
-    <input type="password" class="w-input pn-secret" placeholder="App secret" autocomplete="off">
-    <button type="button" class="w-menu-btn pn-connect">Sign in to Pinterest</button>
-    <p class="pn-hint err" hidden></p>`;
-  const url = box.querySelector('.pn-copy input');
-  url.value = P.redirectUrl();
-  box.querySelector('.pn-copy button').addEventListener('click', async (e) => {
-    try { await navigator.clipboard.writeText(url.value); e.target.textContent = 'Copied'; } catch { url.select(); }
-  });
-  box.querySelector('.pn-id').value = auth.appId || '';
-  box.querySelector('.pn-secret').value = auth.secret || '';
-  const err = box.querySelector('.err');
-  const go = box.querySelector('.pn-connect');
-  go.addEventListener('click', async () => {
-    go.disabled = true;
-    go.textContent = 'Waiting for Pinterest…';
-    err.hidden = true;
-    try {
-      await P.signIn(box.querySelector('.pn-id').value, box.querySelector('.pn-secret').value);
-      redraw(); changed();
-    } catch (e) {
-      err.textContent = e.message || 'Sign-in didn’t work.';
-      err.hidden = false;
-      go.disabled = false;
-      go.textContent = 'Sign in to Pinterest';
-    }
-  });
-}
+Object.assign(WIDGET_TYPES, extraWidgets);
 
 /* ---------------- world clock helpers ---------------- */
 
@@ -897,7 +652,7 @@ function migrateClock(d) {
   d.clocks = d.clocks || [];
   return d;
 }
-const cityOf = (tz) => CITIES.find((c) => c[1] === tz)?.[0] || tz.split('/').pop().replace(/_/g, ' ');
+const cityOf = (tz) => CITIES.find((c) => c[1] === tz)?.[0] || zoneCity(tz);
 
 // The city list inside the world clock's settings: rename, reorder, remove, add.
 function cityEditor(box, d, changed) {
@@ -925,31 +680,31 @@ function cityEditor(box, d, changed) {
     if (d.clocks.length < MAX_CITIES) {
       const wrap = document.createElement('div');
       wrap.className = 'wc-search';
-      wrap.innerHTML = `<input type="search" class="w-input" placeholder="Search a city or time zone (${d.clocks.length} of ${MAX_CITIES})" aria-label="Search for a city to add" autocomplete="off" spellcheck="false"><div class="wc-results" role="listbox" hidden></div>`;
+      wrap.innerHTML = `<input type="search" class="w-input" placeholder="Search a city, country or time zone (${d.clocks.length} of ${MAX_CITIES})" aria-label="Search for a city to add" autocomplete="off" spellcheck="false"><div class="wc-results" role="listbox" hidden></div>`;
       const q = wrap.querySelector('input');
       const res = wrap.querySelector('.wc-results');
       let found = [];
-      const pickCity = (tz) => { d.clocks.push({ tz }); changed(); draw(); box.querySelector('.wc-search input')?.focus(); };
+      const pickCity = ([name, tz]) => { d.clocks.push(name === cityOf(tz) ? { tz } : { tz, label: name }); changed(); draw(); box.querySelector('.wc-search input')?.focus(); };
       const show = () => {
         found = findCities(q.value, d.clocks.map((c) => c.tz));
         res.hidden = !q.value.trim();
-        res.innerHTML = found.length ? '' : '<div class="wc-none">No match. Try a bigger city nearby.</div>';
+        res.innerHTML = found.length ? '' : '<div class="wc-none">No match. Try a bigger city nearby, the country, or a zone like PST.</div>';
         const now = new Date();
-        found.forEach(([name, tz], i) => {
+        found.forEach(([name, tz, cc], i) => {
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'wc-result' + (i === 0 ? ' sel' : '');
           b.setAttribute('role', 'option');
           b.innerHTML = '<span class="wc-r-name"></span><span class="wc-r-sub"></span>';
           b.firstChild.textContent = name;
-          b.lastChild.textContent = `${tz.split('/')[0].replace(/_/g, ' ')} · ${fmtTime(now, { tz })}`;
-          b.addEventListener('click', () => pickCity(tz));
+          b.lastChild.textContent = `${countryName(cc) || tz.split('/')[0].replace(/_/g, ' ')} · ${fmtTime(now, { tz })}`;
+          b.addEventListener('click', () => pickCity(found[i]));
           res.append(b);
         });
       };
       q.addEventListener('input', show);
       q.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && found[0]) { e.preventDefault(); pickCity(found[0][1]); }
+        if (e.key === 'Enter' && found[0]) { e.preventDefault(); pickCity(found[0]); }
         if (e.key === 'Escape' && q.value) { e.stopPropagation(); q.value = ''; show(); }
       });
       box.append(wrap);
@@ -960,48 +715,6 @@ function cityEditor(box, d, changed) {
   draw();
 }
 
-
-// [city, IANA time zone]
-const CITIES = [
-  ['Honolulu', 'Pacific/Honolulu'], ['Anchorage', 'America/Anchorage'], ['Los Angeles', 'America/Los_Angeles'],
-  ['Vancouver', 'America/Vancouver'], ['Denver', 'America/Denver'], ['Mexico City', 'America/Mexico_City'],
-  ['Chicago', 'America/Chicago'], ['Toronto', 'America/Toronto'], ['New York', 'America/New_York'],
-  ['Bogotá', 'America/Bogota'], ['São Paulo', 'America/Sao_Paulo'], ['Buenos Aires', 'America/Argentina/Buenos_Aires'],
-  ['Reykjavík', 'Atlantic/Reykjavik'], ['London', 'Europe/London'], ['Lisbon', 'Europe/Lisbon'], ['Lagos', 'Africa/Lagos'],
-  ['Paris', 'Europe/Paris'], ['Berlin', 'Europe/Berlin'], ['Amsterdam', 'Europe/Amsterdam'], ['Madrid', 'Europe/Madrid'],
-  ['Rome', 'Europe/Rome'], ['Stockholm', 'Europe/Stockholm'], ['Cairo', 'Africa/Cairo'], ['Johannesburg', 'Africa/Johannesburg'],
-  ['Athens', 'Europe/Athens'], ['Istanbul', 'Europe/Istanbul'], ['Moscow', 'Europe/Moscow'], ['Nairobi', 'Africa/Nairobi'],
-  ['Riyadh', 'Asia/Riyadh'], ['Dubai', 'Asia/Dubai'], ['Karachi', 'Asia/Karachi'], ['Delhi', 'Asia/Kolkata'],
-  ['Kathmandu', 'Asia/Kathmandu'], ['Dhaka', 'Asia/Dhaka'], ['Bangkok', 'Asia/Bangkok'], ['Jakarta', 'Asia/Jakarta'],
-  ['Singapore', 'Asia/Singapore'], ['Hong Kong', 'Asia/Hong_Kong'], ['Shanghai', 'Asia/Shanghai'], ['Manila', 'Asia/Manila'],
-  ['Seoul', 'Asia/Seoul'], ['Tokyo', 'Asia/Tokyo'], ['Sydney', 'Australia/Sydney'], ['Melbourne', 'Australia/Melbourne'],
-  ['Auckland', 'Pacific/Auckland'],
-];
-
-// Every city the browser knows a time zone for, plus the friendlier names in CITIES.
-let ALL_ZONES = null;
-function zoneList() {
-  if (!ALL_ZONES) {
-    const seen = new Set(CITIES.map((c) => c[1]));
-    let zones = [];
-    try { zones = Intl.supportedValuesOf('timeZone'); } catch { /* older browser */ }
-    ALL_ZONES = [...CITIES, ...zones.filter((tz) => tz.includes('/') && !seen.has(tz)).map((tz) => [tz.split('/').pop().replace(/_/g, ' '), tz])];
-  }
-  return ALL_ZONES;
-}
-function findCities(text, taken) {
-  const q = text.trim().toLowerCase();
-  if (!q) return [];
-  const score = ([name, tz]) => {
-    const n = name.toLowerCase(), z = tz.toLowerCase().replace(/_/g, ' ');
-    if (n === q) return 4;
-    if (n.startsWith(q)) return 3;
-    if (n.split(/[\s-]/).some((x) => x.startsWith(q))) return 2;
-    return z.includes(q) ? 1 : 0;
-  };
-  return zoneList().filter((c) => !taken.includes(c[1])).map((c) => [c, score(c)]).filter((x) => x[1] > 0)
-    .sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]);
-}
 
 // Minutes ahead of UTC in a time zone right now.
 function offsetMin(date, tz) {
@@ -2084,18 +1797,19 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
 
   // New widgets go in the free spot nearest the top right.
-  function add(type) {
+  function add(type, { corner = 'right', size } = {}) {
     const list = getList();
     const spec = WIDGET_TYPES[type];
     const w = { id: 'w_' + uid(), type, dock: 'free', sz: 2, data: spec.create() };
     if (spec.size) w.size = spec.size;
+    if (size) w.size = size;
     if (spec.hideName) w.showName = false;
     applySize(w);
     if (usedCells(list) + cellCount(w) > capacity()) return showNoRoom(FULL_TEXT);
     const g = grid();
     const [cw, ch] = cellsOf(w);
     const visRight = Math.min(g.across, Math.floor((scrollX + view.viewW + g.gap) / g.pitch));
-    const p = nearestSpot(g, takenBy(list), Math.max(0, visRight - cw), 0, cw, ch);
+    const p = nearestSpot(g, takenBy(list), corner === 'left' ? 0 : Math.max(0, visRight - cw), 0, cw, ch);
     if (!p) return showNoRoom();
     const at = cellPx(g, p);
     w.gx = p.x; w.gy = p.y; w.x = at.x / innerWidth; w.y = at.y / innerHeight;

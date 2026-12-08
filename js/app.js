@@ -4,7 +4,6 @@ import {
   normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
   iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE,
 } from './icons.js';
-import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from './weather.js';
 import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
@@ -12,9 +11,8 @@ import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
-import { loadGoogleAccounts } from './google-widget.js';
-import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
-import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
+import { openTabGroups, tabGroupsAvailable, mountTabBoard } from './tabgroups.js';
+import { sweep as sukoonSweep, DEFAULT_MINUTES as SUKOON_MINUTES, DEFAULT_SITES as SUKOON_SITES } from './sukoon.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
@@ -29,7 +27,6 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const ICON_TTL = 1000 * 60 * 60 * 24 * 30; // re-check cached icons monthly
 
 const DEFAULT_SETTINGS = {
-  brandfetchId: '',
   clock24: false,
   clockMini: false,    // small clock in the top bar instead of the big one
   night: false,
@@ -38,19 +35,16 @@ const DEFAULT_SETTINGS = {
   barScale: 100,       // % size of the app bar and its icons
   showAdvanced: false,
   widgetsShown: true,      // top-right button shows / hides widgets
-  searchOn: true,          // search bar above the bar / Keep watching
+  searchOn: true,          // search bar above the app bar
   searchEngine: 'google',  // last service used in the search bar
-  watchOn: true,           // Keep watching row; off gives widgets more room
-  watchInWork: false,      // Keep watching also in Work mode
-  continueWatching: true, // Keep watching: Prime Video
-  watchNetflix: true,      // Keep watching: Netflix
-  watchHotstar: true,      // Keep watching: JioHotstar
-  modesOn: true,           // false = one mode: no Chill/Work switcher
+  modesOn: false,          // one mode: no Chill/Work switcher
   splitModes: false,       // "Separate setups": Chill and Work keep their own settings
-  updateCheck: true,       // once a day, ask GitHub whether a newer BetterTab is out
-  weatherOn: false,        // off until you turn it on (it needs a location)
-  weatherUnit: 'celsius',  // 'celsius' | 'fahrenheit'
-  weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
+  sukoonOn: true,          // Sukoon: idle tabs rest (background.js)
+  sukoonMinutes: SUKOON_MINUTES, // idle this long before a tab rests
+  sukoonSites: SUKOON_SITES.join(', '), // never rested
+  clockFormat: 'system',   // 'system' (your computer's 12/24-hour choice) | '12' | '24'
+  autoDepth: true,         // with the 3D engine installed: cut out your photos by itself
+  clockStyle: 'glass',     // 'glass' (Apple-style frosted numerals) | 'classic' (tall Oswald)
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
   clockColor: 'default', // 'default' (white, or dark on a light wallpaper) | 'white' | 'dark' | 'w0'–'w4' | 'custom'
@@ -59,14 +53,6 @@ const DEFAULT_SETTINGS = {
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
 };
 
-// Services that can show a "Keep watching" card. To add one: a content-script
-// adapter (js/watch-<id>.js) plus an entry here.
-const WATCH_SERVICES = [
-  { id: 'prime', name: 'Prime Video', setting: 'continueWatching', color: '#1399ff', match: /primevideo\.com|amazon\.[a-z.]+\/(gp\/video|prime)/i },
-  { id: 'netflix', name: 'Netflix', setting: 'watchNetflix', color: '#e50914', match: /netflix\.com/i },
-  { id: 'hotstar', name: 'JioHotstar', setting: 'watchHotstar', color: '#1f6fe5', match: /hotstar\.com/i },
-];
-const watchKey = (id) => 'watch:' + id;
 
 
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
@@ -105,7 +91,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'builtinClockTop', 'sukoonOn', 'sukoonMinutes', 'sukoonSites', 'clockStyle', 'autoDepth', 'clockFormat'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -116,11 +102,6 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
 function normalize(st) {
   st = migrate(st);
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
-  // "No location" used to mean "my location": keep that for anyone who already had weather on.
-  if (!st.wxLocSet) {
-    if (st.settings.weatherOn && !st.settings.weatherLoc) st.settings.weatherLoc = { auto: true };
-    st.wxLocSet = true;
-  }
   // Notes sits in every mode once by default; after that, removing it is respected.
   for (const p of st.profiles) {
     p.apps = p.apps || [];
@@ -128,11 +109,20 @@ function normalize(st) {
     for (const a of p.apps) if (a.builtin === 'notes') a.url = NOTES_URL; // the extension's address can change
   }
   st.notesAdded = true;
-  // The search bar and Keep watching show or hide per mode (from the old shared switches).
+  // The search bar shows or hides per mode (from the old shared switch).
   for (const p of st.profiles) {
     if (p.showSearch === undefined) p.showSearch = st.settings.searchOn !== false;
-    if (p.showWatch === undefined) p.showWatch = st.settings.watchOn !== false && (p.id !== 'work' || !!st.settings.watchInWork);
   }
+  // Hotlinked (Brandfetch) icons are gone: the local lookup replaces them.
+  for (const p of st.profiles) for (const a of p.apps) if (a.icon?.kind === 'remote') a.icon = null;
+  // One mode only: no Chill / Work switcher (the active mode's apps, wallpaper and widgets stay).
+  st.settings.modesOn = false;
+  // Drop widgets whose type no longer exists (Weather, Events, Pinterest, Gmail, GitHub, …).
+  for (const p of st.profiles) if (p.widgets) p.widgets = p.widgets.filter((w) => WIDGET_TYPES[w.type]);
+  // The Bing wallpaper is gone: back to the mountains, and its saved pictures are cleared.
+  for (const p of st.profiles) if (p.wallpaper === 'bing') p.wallpaper = 'builtin';
+  globalThis.caches?.delete('bettertab-bing').catch(() => {});
+  store.remove(['bing:list', 'bing:skip']).catch(() => {});
   // Older versions had one wallpaper for everything.
   const legacyWall = st.settings.wallpaper;
   for (const p of st.profiles) if (!p.wallpaper) p.wallpaper = legacyWall || 'builtin';
@@ -200,11 +190,31 @@ function applyAllSettings() {
   applyWidgetsShown();
   applyTypeStyle();
   applyNight();
-  refreshWeather();
   syncAdvanced();
 }
 
+// 12 or 24-hour from Clock → Time format; "System" follows the computer's own clock (as the browser reports it).
+const systemUses24 = () => !new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
+function resolveClock24() {
+  const f = state.settings.clockFormat;
+  state.settings.clock24 = f === '24' ? true : f === '12' ? false : systemUses24();
+}
+
+// Home view: tab groups under the clock; the app bar only shows where Chrome has no tab groups API.
+const groupsView = () => tabGroupsAvailable();
+let boardMounted = false;
+function applyHomeView() {
+  const on = groupsView();
+  document.body.classList.toggle('view-groups', on);
+  $('#tabBoard').hidden = !on;
+  $('#gearBtn').hidden = !on;
+  $('#addWidgetBtn').hidden = !on;
+  if (on && !boardMounted) { boardMounted = true; mountTabBoard($('#tabBoard')); }
+}
+
 function applyTypeStyle() {
+  resolveClock24();
+  applyHomeView();
   const st = state.settings, root = document.documentElement.style;
   document.body.classList.toggle('no-date', st.showDate === false);
   root.setProperty('--clock-scale', st.clockScale / 100);
@@ -213,6 +223,7 @@ function applyTypeStyle() {
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  document.body.classList.toggle('clock-glass', st.clockStyle !== 'classic');
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -305,6 +316,7 @@ async function loadIcons(apps) {
   if (!keys.length) return;
   const got = await store.get(keys);
   for (const [k, v] of Object.entries(got)) {
+    if (typeof v !== 'string' || !v.startsWith('data:image/')) continue; // only local pictures, never a web address
     iconCache.set(k.slice(5), v);
     showIcon(k.slice(5), v);
   }
@@ -321,6 +333,7 @@ const clockEl = $('#clock');
 let lastMinute = '';
 function tick() {
   const now = new Date();
+  resolveClock24();
   setClock24(state.settings.clock24); // every time on the page follows the clock's 12/24-hour choice
   let h = now.getHours();
   const m = String(now.getMinutes()).padStart(2, '0');
@@ -367,9 +380,8 @@ function moveThumb(animate = true) {
 }
 
 const modesOn = () => state.settings.modesOn !== false;
-// Per-mode switches: the search bar and Keep watching can be hidden in one mode and shown in another.
+// Per-mode switch: the search bar can be hidden in one mode and shown in another.
 const searchShown = () => profile().showSearch !== false;
-const watchShown = () => profile().showWatch !== false;
 
 function renderProfiles() {
   const nav = $('#profiles');
@@ -431,7 +443,7 @@ function fitTopbar() {
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1) + ($('#tabsBtn').hidden ? 0 : 1) + ($('#gearBtn').hidden ? 0 : 1) + ($('#addWidgetBtn').hidden ? 0 : 1);
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -500,7 +512,6 @@ async function switchMode(id) {
   widgets.reset();
   requestAnimationFrame(() => widgetLayer.classList.remove('mode-out'));
   await renderDock();
-  await renderContinue();
   track.scrollLeft = 0;
   glideDockWidth(fromW);
   if (sdlg.open) settingsUI.refresh();
@@ -519,6 +530,16 @@ function applyWidgetsShown() {
   b.title = on ? 'Hide widgets' : 'Show widgets';
   b.setAttribute('aria-label', b.title);
 }
+// Tab groups overlay: the button, and T anywhere outside a text field.
+if (tabGroupsAvailable()) {
+  $('#tabsBtn').hidden = false;
+  $('#tabsBtn').addEventListener('click', openTabGroups);
+  addEventListener('keydown', (e) => {
+    if (e.key !== 't' || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, [contenteditable], dialog[open]')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    openTabGroups();
+  }, true);
+}
 $('#widgetsBtn').addEventListener('click', () => {
   state.settings.widgetsShown = state.settings.widgetsShown === false;
   applyWidgetsShown();
@@ -532,6 +553,7 @@ function applyNight() {
 $('#nightBtn').addEventListener('click', () => {
   state.settings.night = !state.settings.night;
   applyNight();
+  applyTypeStyle();
   save();
 });
 
@@ -543,8 +565,6 @@ const tip = $('#tip');
 
 function iconSrc(app) {
   if (app.builtin === 'notes') return NOTES_ICON;
-  if (!app.icon) return iconCache.get(app.id) || letterTile(app.name);
-  if (app.icon.kind === 'remote') return app.icon.url;
   return iconCache.get(app.id) || letterTile(app.name);
 }
 
@@ -561,17 +581,7 @@ function tileFor(app) {
   img.alt = '';
   img.decoding = 'async';
   img.draggable = false;
-  if (app.icon?.kind === 'remote') img.referrerPolicy = 'strict-origin-when-cross-origin';
   img.src = iconSrc(app);
-  img.addEventListener('error', () => {
-    // Brandfetch hotlink failed (blocked / removed) → fall back to the site's own icon.
-    if (app.icon?.kind === 'remote') {
-      app.icon = null;
-      app.bfMissAt = Date.now();
-      img.src = letterTile(app.name);
-      queueIcon(app, { skipBrandfetch: true });
-    }
-  }, { once: false });
   a.append(img);
   if (!app.icon || inflight.has(app.id)) a.classList.add('loading');
   return a;
@@ -621,10 +631,7 @@ function needsIcon(app) {
   if (src === 'custom') return false;
   const stale = app.icon.kind === 'data' && Date.now() - (app.icon.at || 0) > ICON_TTL;
   const oldPipeline = (app.icon.pv || 1) < ICON_PIPELINE;
-  // Try Brandfetch once for icons found before a client ID was set.
-  // (App Store and site app icons still win, so those don't need it).
-  const upgrade = state.settings.brandfetchId && !['brandfetch', 'appstore', 'touch', 'maskable'].includes(src) && !app.bfTriedAt;
-  return stale || oldPipeline || upgrade;
+  return stale || oldPipeline;
 }
 
 // Ids of apps kept in a folder widget in this mode: they're shown there, not on the bar.
@@ -639,7 +646,7 @@ async function renderDock() {
 
   const animate = booted && !switching;
   const fromW = dock.getBoundingClientRect().width;
-  const tiles = () => [...track.children, searchEl, continueEl];
+  const tiles = () => [...track.children, searchEl];
   const tileKey = (el) => el.dataset.id || el.id || el.className;
   const before = animate ? measure(tiles(), tileKey) : null;
 
@@ -691,12 +698,9 @@ function pump() {
     fetchIconFor(app, opts).finally(() => { running--; inflight.delete(app.id); refreshTile(app); pump(); });
   }
 }
-async function fetchIconFor(app, { skipBrandfetch = false } = {}) {
-  const bf = state.settings.brandfetchId;
-  const recentMiss = app.bfMissAt && Date.now() - app.bfMissAt < ICON_TTL;
-  if (bf) app.bfTriedAt = Date.now();
+async function fetchIconFor(app) {
   try {
-    const res = await resolveIcon(app.url, { brandfetchId: bf, skipBrandfetch: skipBrandfetch || recentMiss, name: app.name });
+    const res = await resolveIcon(app.url, { name: app.name });
     await applyIcon(app, res);
   } catch (err) {
     note('icon lookup failed for', app.url, err); // it keeps its current icon
@@ -704,17 +708,10 @@ async function fetchIconFor(app, { skipBrandfetch = false } = {}) {
 }
 
 async function applyIcon(app, res) {
-  if (res.kind === 'remote') {
-    app.icon = { kind: 'remote', url: res.url, source: res.source, at: Date.now(), pv: ICON_PIPELINE };
-    iconCache.delete(app.id);
-    await store.remove('icon:' + app.id);
-  } else {
-    app.icon = { kind: 'data', source: res.source, at: Date.now(), pv: ICON_PIPELINE };
-    iconCache.set(app.id, res.dataUrl);
-    showIcon(app.id, res.dataUrl);
-    await store.set({ ['icon:' + app.id]: res.dataUrl });
-  }
-  if (res.source === 'brandfetch') delete app.bfMissAt;
+  app.icon = { kind: 'data', source: res.source, at: Date.now(), pv: ICON_PIPELINE };
+  iconCache.set(app.id, res.dataUrl);
+  showIcon(app.id, res.dataUrl);
+  await store.set({ ['icon:' + app.id]: res.dataUrl });
   save();
 }
 
@@ -989,7 +986,7 @@ async function lookup() {
   const page = await scanPage(url);
   if (seq !== lookupSeq) return;
   if (!draft.nameTouched && page.name) { draft.name = page.name; f.name.value = page.name; }
-  const res = await resolveIcon(url, { brandfetchId: state.settings.brandfetchId, page, name: draft.name });
+  const res = await resolveIcon(url, { page, name: draft.name });
   if (seq !== lookupSeq) return;
   draft.icon = res;
   draft.busy = false;
@@ -1025,7 +1022,7 @@ $('#iconAutoBtn').addEventListener('click', () => {
   let url;
   try { url = normalizeUrl(f.url.value); } catch (e) { showError(e.message); return; }
   draft.url = url;
-  withBusy(() => resolveIcon(url, { brandfetchId: state.settings.brandfetchId, name: draft.name }));
+  withBusy(() => resolveIcon(url, { name: draft.name }));
 });
 
 $('#appCancel').addEventListener('click', () => { lookupSeq++; dlg.close(); });
@@ -1123,9 +1120,9 @@ function savePopIcons() {
   clearTimeout(popSaveTimer);
   popSaveTimer = setTimeout(() => store.set({ [POP_KEY]: popIcons }), 400);
 }
-const popSrc = (icon) => (icon.kind === 'remote' ? icon.url : icon.dataUrl);
+const popSrc = (icon) => icon.dataUrl;
 // A saved pick is reusable once it has a plain icon (nothing drawn behind it).
-const popFresh = (v) => v && Date.now() - v.at < POP_TTL && (v.icon?.kind === 'remote' || !!v.bare);
+const popFresh = (v) => v && Date.now() - v.at < POP_TTL && !!v.bare && v.icon?.kind !== 'remote';
 const popPending = new Set();
 function queuePopIcon(name, url, host) {
   if (popPending.has(host)) return;
@@ -1138,7 +1135,7 @@ function pumpPop() {
     const [name, url, host] = popQueue.shift();
     if (popFresh(popIcons[host])) { popPending.delete(host); continue; }
     popRunning++;
-    resolveIcon(url, { brandfetchId: state.settings.brandfetchId, name, withBare: true })
+    resolveIcon(url, { name, withBare: true })
       .then((res) => {
         if (res.source === 'letter') return;
         const { bare, ...icon } = res;
@@ -1205,7 +1202,7 @@ async function quickLookup() {
   const page = await scanPage(url);
   if (seq !== quick.seq) return;
   if (!quick.nameTouched && page.name) qName.value = page.name.slice(0, 28);
-  const icon = quick.custom ? null : await resolveIcon(url, { brandfetchId: state.settings.brandfetchId, page, name: qName.value });
+  const icon = quick.custom ? null : await resolveIcon(url, { page, name: qName.value });
   if (seq !== quick.seq) return;
   if (!quick.custom && icon) quick.icon = icon;
   quick.busy = false;
@@ -1306,8 +1303,7 @@ async function renderPopular({ fan = false } = {}) {
     b.innerHTML = `<span class="pop-icon${hit ? ' full' : ''}"><img alt=""></span><span class="pop-name"></span><span class="pop-tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
     b.querySelector('.pop-name').textContent = name;
     const img = b.querySelector('img');
-    img.referrerPolicy = 'strict-origin-when-cross-origin';
-    img.src = hit ? popSrc(hit) : `https://www.google.com/s2/favicons?domain=${host}&sz=64`;
+    img.src = (hit && popSrc(hit)) || letterTile(name);
     img.onerror = () => { img.onerror = null; img.parentElement.classList.add('full'); img.src = letterTile(name); };
     if (!popFresh(saved)) queuePopIcon(name, url, host);
     b.addEventListener('click', async () => {
@@ -1402,15 +1398,14 @@ $('#addBtn').addEventListener('click', () => openAddSheet());
 
 const sdlg = $('#settingsDialog');
 const ICON = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 3.5h10"/></svg>',
+  sukoon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"/><path d="M15 4h4l-4 4h4"/></svg>',
   widgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>',
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>',
   bar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="14" width="18" height="6" rx="2.5"/><rect x="5" y="4" width="5" height="5" rx="1.5"/><rect x="14" y="4" width="5" height="5" rx="1.5"/></svg>',
-  watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8" stroke-linecap="round"/></svg>',
-  weather: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="8" r="3"/><path d="M8.5 2.5v1M3 8h1M4.6 4.1l.7.7"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 19z"/></svg>',
   modes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="3" fill="currentColor"/></svg>',
-  about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg>',
   data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg>',
 };
 const pct = (v) => `${v}%`;
@@ -1430,6 +1425,11 @@ const SETTINGS = [
         type: 'custom',
         render: (el) => { el.innerHTML = '<div class="s-hint wall-for" id="wallFor"></div><div class="wall-grid" id="wallGrid"></div>'; },
         refresh: () => { $('#wallFor').textContent = modesOn() ? `Wallpaper for ${profile().name} mode` : 'Wallpaper'; renderWallGrid(); },
+      },
+      {
+        type: 'toggle', key: 'autoDepth', label: 'Clock behind the scene',
+        hint: 'Photos you add get the hills-in-front look by themselves, once the 3D Wallpaper Engine is installed',
+        onChange: (on) => { if (on) { autoDepthFor(profile().wallpaper); } },
       },
       {
         type: 'custom',
@@ -1469,9 +1469,16 @@ const SETTINGS = [
       },
       { type: 'custom', advanced: true, render: renderClockColors, refresh: (el) => { if (!el.contains(document.activeElement)) renderClockColors(el); } },
       {
-        type: 'toggle', key: 'clock24', label: '24-hour time',
-        hint: () => (state.settings.clock24 ? 'Like 15:45, here and in widgets and weather' : 'Off: 12-hour, like 3:45 pm, everywhere'),
-        onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
+        type: 'segment', key: 'clockStyle', label: 'Style',
+        hint: () => (state.settings.clockStyle === 'classic' ? 'Tall condensed numerals' : 'Frosted numerals and Liquid Glass widgets'),
+        options: [{ value: 'glass', label: 'Glass' }, { value: 'classic', label: 'Classic' }],
+        onChange: () => { applyTypeStyle(); applyClockTop(); },
+      },
+      {
+        type: 'segment', key: 'clockFormat', label: 'Time format',
+        hint: () => (state.settings.clockFormat === 'system' ? `Same as your computer (${systemUses24() ? '24-hour' : '12-hour'})` : 'Here and in widgets'),
+        options: [{ value: 'system', label: 'System' }, { value: '12', label: '12-hour' }, { value: '24', label: '24-hour' }],
+        onChange: () => { resolveClock24(); setClock24(state.settings.clock24); lastMinute = ''; widgets.reset(); },
       },
       {
         type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
@@ -1487,6 +1494,7 @@ const SETTINGS = [
   },
   {
     id: 'search',
+    when: () => !groupsView(), // the app bar and search hide in tab groups view
     title: 'Search',
     icon: ICON.search,
     summary: () => (!searchShown() ? (modesOn() ? `Off in ${profile().name}` : 'Off') : `${(ENGINES.find((e) => e.id === state.settings.searchEngine) || ENGINES[0]).name}${state.settings.searchApps === false ? '' : ' · finds your apps too'}`),
@@ -1535,6 +1543,7 @@ const SETTINGS = [
   },
   {
     id: 'appbar',
+    when: () => !groupsView(), // the app bar and search hide in tab groups view
     title: 'App bar',
     icon: ICON.bar,
     summary: () => `${state.settings.barStyle === 'drawer' ? 'Drawer' : 'Bar'} · ${state.settings.barCount} icons · ${state.settings.barScale}% size`,
@@ -1552,20 +1561,11 @@ const SETTINGS = [
         hint: 'Keeps this page open behind them', onChange: () => renderDock(),
       },
       {
-        type: 'text', key: 'brandfetchId', label: 'Brandfetch client ID', advanced: true,
-        placeholder: 'Optional',
-        hint: 'Extra icon source. Free ID at developers.brandfetch.com',
-        onChange: () => {
-          for (const p of state.profiles) for (const a of p.apps) { delete a.bfTriedAt; delete a.bfMissAt; }
-          renderDock();
-        },
-      },
-      {
         type: 'buttons', label: 'App icons', hint: 'Look up every icon in this mode again', advanced: true,
         buttons: [{
           label: 'Refresh icons',
           onClick: (btn) => {
-            for (const a of profile().apps) { if (a.icon?.source === 'custom') continue; delete a.bfMissAt; queueIcon(a); }
+            for (const a of profile().apps) { if (a.icon?.source === 'custom') continue; queueIcon(a); }
             btn.textContent = 'Refreshing…';
             setTimeout(() => { btn.textContent = 'Refresh icons'; }, 1500);
           },
@@ -1588,81 +1588,28 @@ const SETTINGS = [
     ],
   },
   {
-    id: 'watching',
-    title: 'Keep watching',
-    icon: ICON.watch,
-    summary: () => {
-      if (!watchShown()) return modesOn() ? `Off in ${profile().name}` : 'Off';
-      const on = WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false).map((svc) => svc.name);
-      return on.length ? on.join(', ') : 'Off';
-    },
+    id: 'sukoon',
+    title: 'Sukoon',
+    icon: ICON.sukoon,
+    summary: () => (state.settings.sukoonOn !== false ? `Idle tabs rest after ${state.settings.sukoonMinutes} min` : 'Off'),
     items: [
+      { type: 'toggle', key: 'sukoonOn', label: 'Rest idle tabs', hint: 'Tabs you haven’t used for a while unload to free memory. Click one to wake it.' },
       {
-        type: 'toggle', label: 'Show Keep watching',
-        hint: () => (modesOn() ? `Just for ${profile().name} mode` : 'Pick up shows where you left off'),
-        get: () => watchShown(),
-        set: (v) => {
-          // Keep watching takes room from the bottom of the widget area: refuse while widgets fill it.
-          if (v && !roomForWatch()) {
-            uiAlert({ title: 'No room for Keep watching', message: 'Your widgets fill the space Keep watching needs. Remove some widgets to turn on Keep watching.' });
-            return;
-          }
-          profile().showWatch = v; save();
-        },
-        onChange: () => renderContinue(),
-      },
-    ].concat(WATCH_SERVICES.map((svc) => ({
-      type: 'toggle', key: svc.setting, label: svc.name, advanced: true, when: () => watchShown(),
-      hint: {
-        prime: 'Your last show with time left',
-        netflix: 'Artwork appears once you’ve browsed Netflix in this browser',
-        hotstar: 'Best effort: JioHotstar’s pages change often',
-      }[svc.id],
-      onChange: async (on) => { if (!on) await store.remove(watchKey(svc.id)); renderContinue(); },
-    }))),
-  },
-  {
-    id: 'weather',
-    title: 'Weather',
-    icon: ICON.weather,
-    summary: () => (state.settings.weatherOn
-      ? `${state.settings.weatherUnit === 'fahrenheit' ? '°F' : '°C'} · ${locName() || 'No location set'}`
-      : 'Off'),
-    items: [
-      { type: 'toggle', key: 'weatherOn', label: 'Show weather', hint: () => (state.settings.weatherOn && !state.settings.weatherLoc ? 'Choose a location below to see it' : 'Next to the date'), onChange: () => { refreshWeather(true); settingsUI.refresh(); } },
-      {
-        type: 'segment', key: 'weatherUnit', label: 'Units',
-        options: [{ value: 'celsius', label: '°C' }, { value: 'fahrenheit', label: '°F' }],
-        onChange: () => refreshWeather(true),
-      },
-      { type: 'custom', render: renderLocationRow, refresh: refreshLocationRow },
-    ],
-  },
-  {
-    id: 'modes',
-    title: 'Modes',
-    icon: ICON.modes,
-    summary: () => {
-      if (!modesOn()) return 'One mode';
-      const n = state.profiles.length;
-      return `${n} modes · ${state.settings.splitModes ? 'separate setups' : 'shared setup'}`;
-    },
-    items: [
-      {
-        type: 'toggle', key: 'modesOn', label: 'Mode switcher',
-        hint: () => (modesOn() ? 'Switch between Chill, Work and any extra modes from the top left' : `Off: one mode, using your ${profile().name} apps and wallpaper`),
-        onChange: () => { renderProfiles(); syncAdvanced(); renderContinue(); applyWallpaper(); },
+        type: 'slider', key: 'sukoonMinutes', label: 'Rest after', min: 1, max: 60, step: 1,
+        format: (v) => `${v} min`, when: () => state.settings.sukoonOn !== false,
       },
       {
-        type: 'custom', advanced: true, when: modesOn,
-        render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Extra modes</div><div class="s-hint">Up to 5 modes in total, each with its own apps, wallpaper and widgets</div></div><div class="mode-list" id="modeList"></div>'; },
-        refresh: renderModeList,
+        type: 'text', key: 'sukoonSites', label: 'Never rest', advanced: true, when: () => state.settings.sukoonOn !== false,
+        placeholder: 'meet.google.com, zoom.us',
+        hint: 'Sites to keep awake, separated by commas. Active, pinned and playing tabs never rest.',
       },
       {
-        type: 'toggle', label: 'Separate setups', advanced: true, when: modesOn,
-        hint: 'Each mode keeps its own app bar, weather and night mode. Wallpapers and the clock are always separate.',
-        get: () => !!state.settings.splitModes,
-        set: (v) => { setSplitModes(v); syncAdvanced(); },
+        type: 'buttons', label: 'Rest now', hint: () => sukoonHint,
+        buttons: [{ label: 'Rest idle tabs now', onClick: async () => {
+          const n = await sukoonSweep({ force: true }).catch(() => 0);
+          sukoonHint = n ? `${n} tab${n === 1 ? '' : 's'} resting` : 'Nothing idle to rest right now';
+          settingsUI.refresh();
+        } }],
       },
     ],
   },
@@ -1686,50 +1633,10 @@ const SETTINGS = [
       },
     ],
   },
-  {
-    id: 'about',
-    title: 'About',
-    icon: ICON.about,
-    summary: () => `BetterTab ${appVersion}${updateFound ? ` · ${updateFound.version} is out` : ''}`,
-    items: [
-      {
-        type: 'toggle', key: 'updateCheck', label: 'Tell me about new versions',
-        hint: 'Checks GitHub once a day and shows a small notice',
-        onChange: (v) => { if (v) showUpdate(); else hideUpdate(); },
-      },
-      {
-        type: 'buttons', label: 'Updates', hint: () => updateHint,
-        buttons: [
-          { label: 'Check now', onClick: async () => {
-            updateHint = 'Checking…'; settingsUI.refresh();
-            try {
-              updateFound = await checkForUpdate({ force: true, ignoreDismissed: true });
-              updateHint = updateFound ? `BetterTab ${updateFound.version} is out` : `You have the latest version (${appVersion})`;
-              if (updateFound) showUpdate({ again: true });
-            } catch { updateHint = 'Couldn’t reach GitHub. Try again later.'; }
-            settingsUI.refresh();
-          } },
-          { label: 'Releases', onClick: () => window.open(`https://github.com/${REPO}/releases`, '_blank', 'noopener') },
-        ],
-      },
-      {
-        type: 'buttons', label: 'Install here', when: () => canUpdateInPlace(),
-        hint: () => (updateFolder ? `Updates install into your “${updateFolder}” folder. Update now installs the latest version from GitHub.` : 'Update now installs the latest version from GitHub. The first time, it asks for the folder BetterTab is installed in.'),
-        buttons: [
-          { label: 'Update now', kind: 'primary', onClick: async () => {
-            try { updateFound = await checkForUpdate({ force: true, ignoreDismissed: true }); } catch { updateFound = null; }
-            if (!updateFound) { updateHint = `You have the latest version (${appVersion})`; settingsUI.refresh(); return; }
-            showUpdate({ again: true });
-            await runUpdate(updateFound, $('#updNote'), null);
-          } },
-          { label: 'Forget folder', onClick: async () => { await forgetFolder(); updateFolder = ''; settingsUI.refresh(); } },
-        ],
-      },
-    ],
-  },
 ];
 
 let settingsUI = { refresh() {} };
+let sukoonHint = 'Uses the idle time and sites above';
 
 function setClockTop(v) {
   applyClockTop(v);
@@ -1757,12 +1664,7 @@ async function resetClock() {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
-  // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
-  // it stays on this computer too. After a restore, the widget asks to connect again.
-  for (const p of all.state?.profiles || []) {
-    for (const w of p.widgets || []) if (w.type === 'agenda' && w.data?.url) { w.data = { ...w.data }; delete w.data.url; }
-  }
+  delete all[POP_KEY]; // a cache, not your data
   const blob = new Blob([JSON.stringify({ betterTab: 1, ...all }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1773,7 +1675,7 @@ async function exportBackup() {
 async function resetEverything() {
   if (!(await uiConfirm({
     title: 'Reset everything?',
-    message: 'BetterTab goes back to brand new. Apps, modes, widgets, notes, wallpapers and settings are removed. This can’t be undone.',
+    message: 'Sukoon Tab goes back to brand new. Apps, modes, widgets, notes, wallpapers and settings are removed. This can’t be undone.',
     confirmLabel: 'Reset everything',
     danger: true,
   }))) return;
@@ -1790,6 +1692,8 @@ async function importBackup(file) {
     if (!data.state?.profiles) throw new Error();
     // keep only real saved data: the main state and prefixed keys like icon:, watch:, wx:
     for (const k of Object.keys(data)) if (k !== 'state' && !k.includes(':')) delete data[k];
+    // An icon must be a picture inside the file, not a web address that would be loaded on every new tab.
+    for (const [k, v] of Object.entries(data)) if (k.startsWith('icon:') && !(typeof v === 'string' && v.startsWith('data:image/'))) delete data[k];
     await store.set(data);
     location.reload();
   } catch {
@@ -1834,12 +1738,28 @@ function closeSettings() {
   sdlg.addEventListener('transitionend', done, { once: true });
   setTimeout(done, 480);
 }
-$('#settingsBtn').addEventListener('click', () => (sdlg.open && sdlg.classList.contains('in') ? closeSettings() : openSettings()));
+const toggleSettings = () => (sdlg.open && sdlg.classList.contains('in') ? closeSettings() : openSettings());
+$('#settingsBtn').addEventListener('click', toggleSettings);
+$('#gearBtn').addEventListener('click', toggleSettings);
+$('#addWidgetBtn').addEventListener('click', () => openAddSheet('widgets'));
+// Bottom-right: the next wallpaper in the Settings grid (built-ins, then your own). The icon spins while it loads.
+$('#nextWallBtn').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  if (b.classList.contains('busy')) return;
+  b.classList.add('busy');
+  try {
+    const cur = profile().wallpaper || 'builtin';
+    const mine = await listWallpapers().catch(() => []);
+    const ids = ['dusk', 'glen', 'mist', 'builtin', ...mine.map((w) => w.id)];
+    useWallpaper(ids[(ids.indexOf(cur) + 1) % ids.length]);
+    save();
+  } finally { b.classList.remove('busy'); }
+});
 $('#settingsClose').addEventListener('click', closeSettings);
 document.addEventListener('pointerdown', (e) => {
   if (!sdlg.open) return;
   const t = e.target;
-  if (sdlg.contains(t) || t.closest('#settingsBtn') || t.closest('dialog[open]:not(#settingsDialog)') || t.closest('#menu')) return;
+  if (sdlg.contains(t) || t.closest('#settingsBtn, #gearBtn') || t.closest('dialog[open]:not(#settingsDialog)') || t.closest('#menu')) return;
   if (!$('#engineOverlay').hidden) return;
   closeSettings();
 });
@@ -2150,6 +2070,27 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
   wallUrls = urls;
 }
 
+// "Clock behind the scene": the 3D engine's cut-out, made by itself for a photo you add
+// (js/depth.js, on this computer). Runs once per picture and is kept; then the wallpaper re-shows.
+// ponytail: runs on the page's own thread, so the page may pause for a moment the first time.
+let cutting = null;
+async function autoDepthFor(id) {
+  if (cutting || state.settings.autoDepth === false || BUILTINS[id] || !(await engineInstalled().catch(() => false))) return;
+  cutting = id;
+  try {
+    const { autoCutOut } = await import('./depth.js'); // loads the model code only when needed
+    const w = await getWallpaper(id);
+    if (!w?.bg || w.fg || w.autoChecked) return;
+    const cut = await autoCutOut(w.bg);
+    await putWallpaper({ ...w, autoChecked: true, ...(cut.fg ? { fg: cut.fg, clockTop: cut.clockTop } : {}) });
+    if (profile().wallpaper === id) { shownWall = ''; applyWallpaper(); }
+  } catch (e) {
+    note('automatic cut-out failed', e);
+  } finally {
+    cutting = null;
+  }
+}
+
 // Keep the clock you set on this picture. The next picture fades in, and its clock rises
 // the way it does when a new tab opens. Nothing else on the page moves.
 function useWallpaper(id) {
@@ -2158,6 +2099,7 @@ function useWallpaper(id) {
   stashClock();
   p.wallpaper = id;
   applyWallpaper(null, { rise: true });
+  autoDepthFor(id);
 }
 
 /* wallpaper settings */
@@ -2176,7 +2118,7 @@ async function renderWallGrid() {
     b.className = 'wall-item';
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String((profile().wallpaper || 'builtin') === it.id));
-    b.title = it.name;
+    b.title = it.hint || it.name;
     const im = document.createElement('img'); im.src = it.thumb; im.alt = '';
     const nm = document.createElement('span'); nm.className = 'wi-name'; nm.textContent = it.name;
     b.append(im, nm);
@@ -2227,6 +2169,7 @@ wallFile.addEventListener('change', async () => {
     const rec = await photoWallpaper(f);
     await putWallpaper(rec);
     useWallpaper(rec.id);
+    autoDepthFor(rec.id);
   } catch {
     uiAlert({ title: 'Can’t use this image', message: 'Choose a JPG, PNG or WebP photo.' });
   }
@@ -2311,308 +2254,6 @@ window.addEventListener('message', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !engineOverlay.hidden) closeEngine(); });
 engineOverlay.addEventListener('click', (e) => { if (e.target === engineOverlay) closeEngine(); });
 
-/* ============================ weather ============================ */
-
-const WX_KEY = 'wx:cache';
-const WX_TTL = 15 * 60 * 1000;
-const wxEl = $('#weather');
-let wxBusy = false;
-
-async function weatherCoords() {
-  const loc = state.settings.weatherLoc;
-  if (!loc) return null;                  // no location chosen yet: nothing to show, nothing asked
-  if (!loc.auto) return { lat: loc.lat, lon: loc.lon, name: loc.name };
-  try {
-    const pos = await currentPosition();
-    await store.set({ 'wx:coords': pos });
-    return { ...pos, name: '' };
-  } catch {
-    const saved = (await store.get('wx:coords'))['wx:coords'];
-    return saved ? { ...saved, name: '' } : null;
-  }
-}
-
-function paintWeather(w) {
-  if (!w || !state.settings.weatherOn) { wxEl.hidden = true; return; }
-  $('#wxIcon').innerHTML = iconSvg(w.code, w.isDay);
-  $('#wxTemp').textContent = `${Math.round(w.temp)}°${w.unit === 'fahrenheit' ? 'F' : 'C'}`;
-  wxEl.title = [describe(w.code), w.name].filter(Boolean).join(' · ');
-  wxEl.hidden = false;
-  fitTopbar();
-}
-
-async function refreshWeather(force = false) {
-  if (!state.settings.weatherOn) { wxEl.hidden = true; fitTopbar(); return; }
-  const unit = state.settings.weatherUnit;
-  const loc = state.settings.weatherLoc;
-  const locKey = !loc ? 'none' : loc.auto ? 'auto' : `${loc.lat},${loc.lon}`;
-  const cached = (await store.get(WX_KEY))[WX_KEY];
-  const fits = cached && cached.unit === unit && cached.locKey === locKey;
-  if (fits) paintWeather(cached);          // show the last reading straight away
-  if (!force && fits && Date.now() - cached.at < WX_TTL) return;
-  if (wxBusy) return;
-  wxBusy = true;
-  try {
-    const c = await weatherCoords();
-    if (!c) { if (!fits) wxEl.hidden = true; return; }
-    const now = await fetchCurrent(c.lat, c.lon, unit);
-    const w = { ...now, unit, locKey, name: c.name, at: Date.now() };
-    await store.set({ [WX_KEY]: w });
-    paintWeather(w);
-  } catch {
-    if (!fits) wxEl.hidden = true;        // offline: keep whatever we had
-  } finally {
-    wxBusy = false;
-  }
-}
-setInterval(() => refreshWeather(), WX_TTL);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshWeather(); });
-
-/* weather location row (rendered inside Settings) */
-function renderLocationRow(el) {
-  el.innerHTML = `<div class="loc-line">
-      <div class="s-label"><div class="s-title">Location</div><div class="s-hint" id="locLabel"></div></div>
-      <button type="button" class="btn sm ghost" id="useMyLoc">Use my location</button>
-    </div>
-    <div class="city-search">
-      <input type="text" class="s-input" id="citySearch" placeholder="Search a city" spellcheck="false">
-      <button type="button" class="btn sm ghost" id="citySearchBtn">Search</button>
-    </div>
-    <div class="city-results" id="cityResults"></div>`;
-  el.querySelector('#useMyLoc').addEventListener('click', async () => {
-    const btn = el.querySelector('#useMyLoc');
-    btn.disabled = true; btn.textContent = 'Finding you…';
-    try {
-      const pos = await currentPosition();   // the browser asks for permission here
-      await store.set({ 'wx:coords': pos });
-      state.settings.weatherLoc = { auto: true };
-      save(); refreshWeather(true);
-    } catch {
-      $('#locLabel').textContent = 'Couldn’t get your location. Allow it for this page, or search a city.';
-      btn.disabled = false; btn.textContent = 'Use my location';
-      return;
-    }
-    settingsUI.refresh();
-  });
-  el.querySelector('#citySearchBtn').addEventListener('click', runCitySearch);
-  el.querySelector('#citySearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runCitySearch(); } });
-}
-const locName = () => { const l = state.settings.weatherLoc; return !l ? '' : l.auto ? 'My location' : l.name; };
-function refreshLocationRow() {
-  const loc = state.settings.weatherLoc, btn = $('#useMyLoc');
-  $('#locLabel').textContent = !loc ? 'Not set: use your location or search a city'
-    : loc.auto ? 'Your current location' : `${loc.name}${loc.detail ? ', ' + loc.detail : ''}`;
-  // Always there; shows when it's the one in use.
-  const on = !!loc?.auto;
-  btn.disabled = on;
-  btn.textContent = on ? 'Using my location' : 'Use my location';
-  btn.setAttribute('aria-pressed', String(on));
-}
-async function runCitySearch() {
-  const q = $('#citySearch').value.trim();
-  const box = $('#cityResults');
-  if (q.length < 2) { box.innerHTML = ''; return; }
-  box.innerHTML = '<div class="msg">Searching…</div>';
-  try {
-    const list = await searchCities(q);
-    box.innerHTML = list.length ? '' : '<div class="msg">No places found</div>';
-    for (const c of list) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = c.name;
-      const d = document.createElement('span');
-      d.textContent = c.detail;
-      b.append(d);
-      b.addEventListener('click', () => {
-        state.settings.weatherLoc = { name: c.name, detail: c.detail, lat: c.lat, lon: c.lon };
-        box.innerHTML = '';
-        $('#citySearch').value = '';
-        save(); settingsUI.refresh(); refreshWeather(true);
-      });
-      box.append(b);
-    }
-  } catch {
-    box.innerHTML = '<div class="msg">Couldn’t search right now. Check your connection.</div>';
-  }
-}
-
-/* ============================ keep watching ============================ */
-
-const WATCH_MAX_AGE = 1000 * 60 * 60 * 24 * 21; // hide after 3 weeks
-const MAX_CARDS = 3;
-const continueEl = $('#continue');
-const continueRow = $('#continueRow');
-
-// Keep watching scrolls sideways when its cards don't fit the bar's width:
-// faded edges and arrows show where more cards are; trackpad swipes (sideways or up/down) scroll it.
-function updateContinueEdges() {
-  const max = continueRow.scrollWidth - continueRow.clientWidth;
-  continueEl.classList.toggle('overflow-l', continueRow.scrollLeft > 4);
-  continueEl.classList.toggle('overflow-r', continueRow.scrollLeft < max - 4);
-  // Fade the cards that cross a scrollable edge (see .watch-card.at-edge in styles.css).
-  const row = continueRow.getBoundingClientRect();
-  const fl = continueRow.scrollLeft > 4, fr = continueRow.scrollLeft < max - 4;
-  for (const card of continueRow.children) {
-    const r = card.getBoundingClientRect();
-    const a = fl ? row.left - r.left : -9999, b = fr ? row.right - r.left : 9999;
-    const edge = a > -72 || b < r.width + 72;
-    card.classList.toggle('at-edge', edge);
-    if (edge) { card.style.setProperty('--fa', a + 'px'); card.style.setProperty('--fb', b + 'px'); }
-  }
-}
-continueRow.addEventListener('scroll', updateContinueEdges, { passive: true });
-new ResizeObserver(updateContinueEdges).observe(continueRow);
-new MutationObserver(() => requestAnimationFrame(updateContinueEdges)).observe(continueRow, { childList: true });
-continueRow.addEventListener('wheel', (e) => {
-  if (continueRow.scrollWidth <= continueRow.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-  e.preventDefault();
-  continueRow.scrollBy({ left: e.deltaY, behavior: 'auto' });
-}, { passive: false });
-continueEl.querySelectorAll('.cw-arrow').forEach((b) => b.addEventListener('click', () => {
-  const step = Math.max(continueRow.clientWidth * 0.8, 200);
-  continueRow.scrollBy({ left: b.classList.contains('left') ? -step : step });
-}));
-
-function timeLeft(sec) {
-  const m = Math.max(1, Math.round(sec / 60));
-  if (m < 60) return `${m}m left`;
-  const h = Math.floor(m / 60), r = m % 60;
-  return r ? `${h}h ${r}m left` : `${h}h left`;
-}
-
-function episodeLabel(rec) {
-  if (typeof rec.episode === 'string') return rec.episode;          // older saves ("S3 E2")
-  if (rec.season && rec.episode) return `S${rec.season} E${rec.episode}`;
-  if (rec.episode) return `E${rec.episode}`;
-  return '';                                                       // a movie or video
-}
-
-function serviceIcon(svc) {
-  for (const p of state.profiles) {
-    for (const a of p.apps) {
-      if (svc.match.test(a.url)) {
-        if (a.icon?.kind === 'remote') return a.icon.url;
-        if (iconCache.has(a.id)) return iconCache.get(a.id);
-      }
-    }
-  }
-  return null;
-}
-
-async function renderContinue() {
-  const shown = watchShown(); // per mode
-  const on = !shown ? [] : WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false);
-  const got = on.length ? await store.get(on.map((svc) => watchKey(svc.id))) : {};
-  const items = on
-    .map((svc) => ({ svc, rec: got[watchKey(svc.id)] }))
-    .filter(({ rec }) => {
-      if (!rec?.url || !rec.duration) return false;
-      const pct = rec.position / rec.duration;
-      return pct > 0.01 && pct < 0.95
-        && Date.now() - rec.updatedAt < WATCH_MAX_AGE
-        && !(rec.dismissedAt && rec.dismissedAt >= rec.updatedAt);
-    })
-    .sort((a, b) => b.rec.updatedAt - a.rec.updatedAt)
-    .slice(0, MAX_CARDS);
-
-  const quiet = dockStack.classList.contains('mode-out');
-  await flip(() => [searchEl, continueEl, ...continueRow.children],
-    () => {
-      continueEl.hidden = !items.length;
-      continueRow.replaceChildren(...items.map((it) => watchCard(it.svc, it.rec)));
-    },
-    { key: (el) => el.dataset.key || el.id || el, enter: !quiet && booted });
-  continueRow.scrollLeft = 0;
-  requestAnimationFrame(updateContinueEdges);
-  setTimeout(updateContinueEdges, 450); // after the cards' entrance animation
-}
-
-function dockTopWithoutWatch() {
-  if (continueEl.hidden) return dockStack.getBoundingClientRect().top;
-  continueEl.hidden = true;
-  const top = dockStack.getBoundingClientRect().top;
-  continueEl.hidden = false;
-  return top;
-}
-
-// Would the widgets still fit with Keep watching showing? Measured by showing a stand-in card for
-// a moment (and putting things back) in the same frame, so nothing flashes on screen.
-function roomForWatch() {
-  let top;
-  if (!continueEl.hidden) top = dockStack.getBoundingClientRect().top;
-  else {
-    const kids = [...continueRow.children];
-    continueEl.hidden = false;
-    continueRow.replaceChildren(watchCard(WATCH_SERVICES[0], { url: '#', title: ' ', position: 1, duration: 2, updatedAt: Date.now() }));
-    top = dockStack.getBoundingClientRect().top;
-    continueRow.replaceChildren(...kids);
-    continueEl.hidden = true;
-  }
-  return widgets.fitsAbove(top - 14); // same 14px gap as getBounds
-}
-
-function watchCard(svc, rec) {
-  const pct = rec.position / rec.duration;
-  const card = document.createElement('a');
-  card.className = 'watch-card';
-  card.dataset.key = svc.id;
-  card.href = rec.url;
-  card.title = `Continue ${rec.title}${episodeLabel(rec) ? ' — ' + episodeLabel(rec) : ''}${rec.episodeTitle ? ': ' + rec.episodeTitle : ''}`;
-
-  const thumb = document.createElement('div');
-  thumb.className = 'wc-thumb';
-  const play = '<svg class="wc-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
-  if (rec.poster) {
-    const img = document.createElement('img');
-    img.alt = '';
-    img.referrerPolicy = 'no-referrer';
-    img.src = rec.poster;
-    img.onerror = () => { thumb.innerHTML = play; };
-    thumb.append(img);
-  } else {
-    thumb.innerHTML = play;
-  }
-
-  const body = document.createElement('div');
-  body.className = 'wc-body';
-  const service = document.createElement('div');
-  service.className = 'wc-service';
-  const badge = document.createElement('span');
-  badge.className = 'wc-badge';
-  badge.style.background = svc.color;
-  const icon = serviceIcon(svc);
-  if (icon) { const i = document.createElement('img'); i.alt = ''; i.src = icon; badge.append(i); }
-  else badge.innerHTML = '<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="#fff" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
-  service.append(badge, document.createTextNode(svc.name));
-
-  const title = document.createElement('div');
-  title.className = 'wc-title';
-  title.textContent = rec.title;
-  const ep = document.createElement('div');
-  ep.className = 'wc-ep';
-  ep.textContent = [episodeLabel(rec) || rec.sub, timeLeft(rec.duration - rec.position)].filter(Boolean).join(' · ');
-  const bar = document.createElement('div');
-  bar.className = 'wc-bar';
-  bar.innerHTML = `<span style="width:${(pct * 100).toFixed(1)}%"></span>`;
-  body.append(service, title, ep, bar);
-
-  const x = document.createElement('button');
-  x.className = 'wc-x';
-  x.type = 'button';
-  x.setAttribute('aria-label', 'Dismiss');
-  x.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
-  x.addEventListener('click', async (e) => {
-    e.preventDefault(); e.stopPropagation();
-    card.style.pointerEvents = 'none';
-    await exit(card);
-    await store.set({ [watchKey(svc.id)]: { ...rec, dismissedAt: Date.now() } });
-    renderContinue();
-  });
-
-  card.append(thumb, body, x);
-  return card;
-}
-
 /* ============================ search ============================ */
 
 const searchEl = $('#search');
@@ -2639,13 +2280,13 @@ const searchUI = createSearch({
 function applySearchOn() {
   const hide = !searchShown(); // per mode
   if (searchEl.hidden === hide) return;
-  flip(() => [searchEl, continueEl], () => { searchEl.hidden = hide; }, { enter: booted });
+  flip(() => [searchEl], () => { searchEl.hidden = hide; }, { enter: booted });
 }
 
 /* ============================ widgets ============================ */
 
 const widgetLayer = $('#widgetLayer');
-// Edge stacks stop just above the bar and the Keep watching cards.
+// Edge stacks stop just above the bar.
 function updateWidgetBounds() {
   const top = dockStack.getBoundingClientRect().top;
   widgetLayer.style.setProperty('--w-bottom', Math.max(120, innerHeight - top + 14) + 'px');
@@ -2658,7 +2299,7 @@ let widgetsShown = false;
 function showWidgetsFirst() {
   if (widgetsShown) return;
   widgetsShown = true;
-  updateWidgetBounds(); // measures the bar and Keep watching, then lays the widgets out
+  updateWidgetBounds(); // measures the bar, then lays the widgets out
   requestAnimationFrame(() => {
     widgetLayer.classList.add('w-enter');
     widgetLayer.classList.remove('w-hold');
@@ -2676,11 +2317,9 @@ const widgets = createWidgetLayer({
     others: () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
     listOf: (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (p.widgets = p.widgets || []) : null; },
   },
-  // Imaginary rounded rectangle: under the mode switcher, above the Keep watching cards and bar.
+  // Imaginary rounded rectangle: under the mode switcher, above the app bar.
   // Left and right edges line up with the mode switcher and the night button.
-  // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
-  // frame, so nothing flashes): the widget limit never counts its space.
-  getBounds: ({ noWatch = false } = {}) => {
+  getBounds: () => {
     const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
     const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
     const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
@@ -2688,124 +2327,16 @@ const widgets = createWidgetLayer({
       left,
       right,
       top: topEl.getBoundingClientRect().bottom + 14,
-      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+      bottom: dockStack.getBoundingClientRect().top - 14,
     };
   },
 });
 
 /* ============================ boot ============================ */
 
-// Look again when you come back to the tab (e.g. after opening Gmail).
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state) addGoogleFolder(); });
-// The first time Gmail accounts are found on this browser, a "Gmail accounts" widget is added
-// for them (once; remove it and it stays gone, and it's always in + → Widgets).
-async function addGoogleFolder() {
-  if (state.gaccAdded) return;
-  const list = await loadGoogleAccounts().catch(() => []);
-  if (!list.length) return; // not signed in to Gmail yet: try again later
-  state.gaccAdded = true;
-  save();
-  if (!state.profiles.some((p) => (p.widgets || []).some((w) => w.type === 'gaccounts'))) {
-    if (state.settings.widgetsShown === false) { state.settings.widgetsShown = true; applyWidgetsShown(); }
-    widgets.add('gaccounts');
-  }
-}
-
-/* ---------- "A new version is out" (js/updates.js) ---------- */
-let appVersion = '', updateFound = null, updateHint = 'Checks for a new version once a day', updateFolder = '';
-folderName().then((n) => { updateFolder = n; }).catch(() => {});
-currentVersion().then((v) => { appVersion = v; });
-function hideUpdate() {
-  const el = $('#updNote');
-  if (!el) return;
-  el.classList.remove('in');
-  setTimeout(() => el.remove(), 300);
-}
-const X_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
-const NOTE_SUB = (inPlace) => (inPlace
-  ? 'Installs in a few seconds. Your settings, notes and wallpapers stay.'
-  : 'Download it, unzip it over your BetterTab folder, then press ↻ on the extensions page.');
-
-/** The update card: BetterTab's icon, the version change, a progress bar while it installs. */
-async function showUpdate({ again = false } = {}) {
-  if (state.settings.updateCheck === false) return;
-  const rel = again ? updateFound : await checkForUpdate().catch(() => null);
-  if (!rel) return;
-  updateFound = rel;
-  $('#updNote')?.remove();
-  const el = document.createElement('div');
-  el.id = 'updNote';
-  el.className = 'upd-note';
-  el.setAttribute('role', 'status');
-  const inPlace = canUpdateInPlace();
-  el.innerHTML = `
-    <div class="upd-top">
-      <img class="upd-logo" src="assets/icon48.png" alt="">
-      <div class="upd-titles"><span class="upd-kicker">Update available</span><b class="upd-title"></b><span class="upd-ver"></span></div>
-      <button type="button" class="upd-x" aria-label="Dismiss until the next version" title="Dismiss until the next version">${X_ICON}</button>
-    </div>
-    <p class="upd-sub"></p>
-    <div class="upd-bar" hidden><span></span></div>
-    <div class="upd-btns">${inPlace ? '<button type="button" class="upd-btn primary wide" data-k="go">Update now</button>' : ''}<a class="upd-btn" target="_blank" rel="noopener" data-k="notes">What’s new</a><a class="upd-btn${inPlace ? '' : ' primary'}" target="_blank" rel="noopener" data-k="dl">Download</a></div>`;
-  el.querySelector('.upd-title').textContent = `BetterTab ${rel.version}`;
-  el.querySelector('.upd-ver').textContent = appVersion ? `You have ${appVersion}` : '';
-  el.querySelector('.upd-sub').textContent = NOTE_SUB(inPlace);
-  el.querySelector('[data-k="notes"]').href = rel.notes;
-  el.querySelector('[data-k="dl"]').href = rel.download;
-  el.querySelector('[data-k="go"]')?.addEventListener('click', (e) => runUpdate(rel, el, e.currentTarget));
-  el.querySelector('.upd-x').addEventListener('click', () => { dismissUpdate(rel.version); hideUpdate(); });
-  document.body.append(el);
-  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
-}
-
-// Before the folder picker opens (first time only): say exactly which folder to choose.
-const askForFolder = () => uiConfirm({
-  title: 'Choose your BetterTab folder',
-  message: 'Next, pick the folder BetterTab is installed in: the one you chose with “Load unpacked”, with manifest.json inside. Then allow BetterTab to edit it.\n\nNot sure where it is? Open chrome://extensions, click Details on BetterTab and look at “Loaded from”.',
-  confirmLabel: 'Choose folder',
-});
-
-// "Update now" (js/updater.js): writes the new release into the BetterTab folder, then reloads.
-async function runUpdate(rel, note, btn) {
-  const sub = note?.querySelector('.upd-sub'), bar = note?.querySelector('.upd-bar');
-  const say = (t, bad = false) => { if (sub) { sub.textContent = t; sub.classList.toggle('upd-err', bad); } else if (bad) uiAlert({ title: 'Couldn’t update', message: t }); };
-  const progress = (f) => {
-    if (!bar) return;
-    bar.hidden = f == null;
-    if (f != null) bar.firstElementChild.style.width = `${Math.round(f * 100)}%`;
-  };
-  if (btn) { btn.disabled = true; btn.textContent = 'Updating…'; }
-  note?.classList.add('busy');
-  try {
-    await installUpdate(rel, (t, f) => { say(t); progress(f); }, { beforePick: askForFolder });
-    note?.classList.add('done');
-  } catch (e) {
-    note?.classList.remove('busy');
-    progress(null);
-    if (btn) { btn.disabled = false; btn.textContent = 'Update now'; }
-    if (e?.name === 'AbortError') { say(NOTE_SUB(true)); return; } // closed the folder picker
-    say(`${e?.message || 'The update didn’t finish.'} You can also use Download.`, true);
-  }
-}
-// After an update: a short confirmation on the next new tab.
-async function sayUpdated() {
-  const v = (await store.get(JUST_UPDATED))[JUST_UPDATED];
-  if (!v) return;
-  store.remove(JUST_UPDATED);
-  if (v !== appVersion && v !== (await currentVersion())) return; // didn't take (e.g. not reloaded from that folder)
-  const el = document.createElement('div');
-  el.className = 'upd-note upd-done';
-  el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="upd-top"><img class="upd-logo" src="assets/icon48.png" alt=""><div class="upd-titles"><span class="upd-kicker upd-ok">Updated</span><b class="upd-title"></b><span class="upd-ver">Your settings, notes and wallpapers are all here.</span></div></div>`;
-  el.querySelector('.upd-title').textContent = `BetterTab ${v}`;
-  document.body.append(el);
-  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
-  setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 400); }, 5000);
-}
-
 async function boot() {
-  store.remove('watch:youtube'); // Keep watching no longer supports YouTube
-  store.remove('gacc:seen');     // the old Gmail-page account list (accounts now come from Gmail's feed)
+  // Clear data left by removed features (Keep watching, Gmail, updater, weather, sign-ins).
+  store.getAll().then((all) => store.remove(Object.keys(all).filter((k) => /^(watch|gacc|upd|wx|pinterest|gitlab|jira):/.test(k))));
   const got = await store.get('state');
   const firstNotes = !got.state?.notesAdded; // Notes was just added to the bar: keep that
   state = normalize(got.state?.profiles ? got.state : freshState());
@@ -2822,15 +2353,23 @@ async function boot() {
   tick();
   renderProfiles();
   await renderDock();
-  // The widgets' area ends above the bar and Keep watching: lay them out once those are drawn.
-  await renderContinue().catch(() => {});
+  // The widgets' area ends above the bar: lay them out once it's drawn.
   showWidgetsFirst();
-  refreshWeather();
-  addGoogleFolder();
+  // "This computer" moved from the tab groups board into a widget: add it once, then it's yours to move or remove.
+  // v2: compact, in the top-left corner, out of the way of the clock and the board. Moves the first one there once.
+  if (tabGroupsAvailable() && state.settings.computerWidgetAdded !== 2) {
+    const had = state.settings.computerWidgetAdded;
+    state.settings.computerWidgetAdded = 2;
+    const list = profile().widgets || [];
+    const old = list.findIndex((w) => w.type === 'computer');
+    if (old >= 0 || !had) {
+      if (old >= 0) list.splice(old, 1);
+      setTimeout(() => widgets.add('computer', { corner: 'left', size: '4x2' }), 300);
+    }
+    save();
+  }
   setTimeout(showClockFirst, 1500); // a wallpaper that never loads still gets its clock
   setTimeout(showWidgetsFirst, 1500); // and widgets show even if something above got stuck
-  setTimeout(() => showUpdate(), 1500); // after the page has settled
-  setTimeout(() => sayUpdated(), 900);
 
   setTimeout(() => { booted = true; }, 600);
   // Notes opens from its tile, search or a folder via #notes.
@@ -2841,16 +2380,13 @@ async function boot() {
   };
   addEventListener('hashchange', notesFromHash);
   notesFromHash();
-  // Keep several open tabs in sync, and pick up Prime Video progress live.
+  // Keep several open tabs in sync.
   store.onChange(async (changes) => {
-    if (Object.keys(changes).some((k) => k.startsWith('watch:') && k !== 'watch:netflix-art')) renderContinue();
     if (!changes.state || selfWrite) return;
     const fresh = (await store.get('state')).state;
     if (!fresh) return;
     state = normalize(fresh);
     applyTypeStyle();
-    renderContinue();
-    refreshWeather();
     applyWallpaper();
     syncAdvanced();
     if (sdlg.open) settingsUI.refresh();
